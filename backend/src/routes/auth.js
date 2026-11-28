@@ -9,6 +9,7 @@ const { signToken } = require('../middleware/auth');
 const audit = require('../services/audit');
 const activations = require('../services/activations');
 const passwordReset = require('../services/passwordReset');
+const checkins = require('../services/checkins');
 const { serializeUser } = require('./serializers');
 const clock = require('../utils/clock');
 const HttpError = require('../utils/httpError');
@@ -81,6 +82,20 @@ router.post('/reset-password',
     try {
       await passwordReset.resetPassword(req.body.email, req.body.code, req.body.password, req.ip);
       res.json({ ok: true });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+// The one-time link from a check-in text. Works without signing in.
+router.post('/check-in',
+  body('token').isString().isLength({ min: 10, max: 100 }),
+  validate,
+  async (req, res, next) => {
+    try {
+      const result = await checkins.useLink(req.body.token, req.ip);
+      if (!result) throw new HttpError(400, 'This check-in link has already been used or has expired. Sign in instead.');
+      res.json({ ok: true, name: result.name, cancelledRuns: result.cancelled });
     } catch (err) {
       next(err);
     }

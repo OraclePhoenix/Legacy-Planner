@@ -14,13 +14,21 @@ const HOUR = 60 * 60 * 1000;
 
 const addHours = (date, hours) => new Date(date.getTime() + hours * HOUR);
 
-async function alertOwner(user, body) {
-  const phone = decrypt(user.phone_enc);
+// `owner` is a users row or an activations row joined with the owner's fields.
+// With checkIn, the text also offers a one-tap link and the reply-OK option.
+async function alertOwner(owner, body, { checkIn = false } = {}) {
+  const phone = decrypt(owner.phone_enc);
   if (!phone) return;
+  const ownerId = owner.user_id || owner.id;
   try {
-    await sms.send(phone, body);
+    let text = body;
+    if (checkIn) {
+      const link = await require('./checkins').createLink(ownerId);
+      text += ` If you are fine, reply OK or tap ${link}`;
+    }
+    await sms.send(phone, text);
   } catch (err) {
-    console.error(`Failed to alert user ${user.id}:`, err.message);
+    console.error(`Failed to alert user ${ownerId}:`, err.message);
   }
 }
 
@@ -126,7 +134,7 @@ async function confirmRun(activationId, confirmer, kind, ip) {
   await audit.record({ userId: activation.user_id, actorId: confirmer.id, action: `activation.${kind}_confirmed`,
     details: { activationId, dispatchAt }, ip });
   const who = kind === 'admin' ? 'An administrator' : 'Your emergency contact';
-  await alertOwner(activation, `Legacy Planner: ${who} confirmed your notification run. Messages send at ${dispatchAt.toISOString()} unless you sign in.`);
+  await alertOwner(activation, `Legacy Planner: ${who} confirmed your notification run. Messages send at ${dispatchAt.toISOString()} unless you check in.`, { checkIn: true });
   return row;
 }
 
@@ -147,7 +155,7 @@ async function reportByTrustee(owner, trustee, ip) {
   await audit.record({ userId: owner.id, actorId: trustee.id, action: 'activation.reported_by_trustee',
     details: { activationId: row.id, checkInDeadline: deadline }, ip });
   await alertOwner(owner, `Legacy Planner: ${trustee.name} reported that something has happened to you. `
-    + `If you are fine, sign in before ${deadline.toISOString()} to stop your messages being sent.`);
+    + `Your messages will be sent unless you check in before ${deadline.toISOString()}.`, { checkIn: true });
   return row;
 }
 
@@ -172,7 +180,7 @@ async function startInactivityChecks(now) {
       await audit.record({ userId: user.id, action: 'activation.checkin_requested',
         details: { activationId: row.id, checkInDeadline: deadline } });
       await alertOwner(user, `Legacy Planner: we haven't seen you in ${user.inactivity_days} days. `
-        + `Sign in before ${deadline.toISOString()} or your prepared messages will be sent.`);
+        + `Check in before ${deadline.toISOString()} or your prepared messages will be sent.`, { checkIn: true });
       started += 1;
     } catch (err) {
       if (err.status !== 409) throw err;
@@ -214,7 +222,7 @@ async function escalateExpiredCheckins(now) {
     await audit.record({ userId: activation.user_id, action: `activation.${row.status}`,
       details: { activationId: row.id, dispatchAt: row.dispatch_at } });
     if (row.status === 'scheduled') {
-      await alertOwner(activation, `Legacy Planner: final notice. Your messages send at ${row.dispatch_at.toISOString()} unless you sign in.`);
+      await alertOwner(activation, `Legacy Planner: final notice. Your messages send at ${row.dispatch_at.toISOString()} unless you check in.`, { checkIn: true });
     }
   }
   return rows.length;

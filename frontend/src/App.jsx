@@ -1,4 +1,4 @@
-import { NavLink, Navigate, Route, Routes } from 'react-router-dom';
+import { NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useAuth } from './auth.jsx';
 import Login from './pages/Login.jsx';
 import Dashboard from './pages/Dashboard.jsx';
@@ -10,6 +10,7 @@ import Activity from './pages/Activity.jsx';
 import Trusted from './pages/Trusted.jsx';
 import Settings from './pages/Settings.jsx';
 import Admin from './pages/Admin.jsx';
+import CheckIn from './pages/CheckIn.jsx';
 
 const NAV = [
   ['/', 'Dashboard'],
@@ -24,6 +25,10 @@ const NAV = [
 
 export default function App() {
   const { user, loading, logout } = useAuth();
+  const location = useLocation();
+  if (location.pathname === '/check-in') {
+    return <Routes><Route path="*" element={<CheckIn />} /></Routes>;
+  }
   if (loading) return <p className="center">Loading…</p>;
   if (!user) {
     return (

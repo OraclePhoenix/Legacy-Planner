@@ -1,6 +1,7 @@
 const express = require('express');
 const db = require('../db');
 const sms = require('../services/sms');
+const checkins = require('../services/checkins');
 
 const router = express.Router();
 router.use(express.urlencoded({ extended: false, limit: '20kb' }));
@@ -28,6 +29,18 @@ router.post('/twilio/status', requireTwilio('/api/webhooks/twilio/status'), asyn
       );
     }
     res.status(204).end();
+  } catch (err) {
+    next(err);
+  }
+});
+
+const escapeXml = (text) => text.replace(/[<>&'"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', "'": '&apos;', '"': '&quot;' }[c]));
+
+// Texts sent to the app's number. Replying OK checks the owner in.
+router.post('/twilio/inbound', requireTwilio('/api/webhooks/twilio/inbound'), async (req, res, next) => {
+  try {
+    const reply = await checkins.handleIncomingText(req.body.From, req.body.Body);
+    res.type('text/xml').send(`<?xml version="1.0" encoding="UTF-8"?><Response>${reply ? `<Message>${escapeXml(reply)}</Message>` : ''}</Response>`);
   } catch (err) {
     next(err);
   }

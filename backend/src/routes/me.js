@@ -10,7 +10,7 @@ const activations = require('../services/activations');
 const { serializeUser } = require('./serializers');
 const { passwordRule } = require('./auth');
 const sms = require('../services/sms');
-const { encrypt, decrypt } = require('../utils/crypto');
+const { encrypt, decrypt, lookupHash } = require('../utils/crypto');
 const { normalizePhone } = require('../utils/phone');
 const HttpError = require('../utils/httpError');
 
@@ -47,10 +47,12 @@ router.patch('/',
       if (req.body.phone !== undefined) {
         if (req.body.phone === null || req.body.phone === '') {
           updates.phone_enc = null;
+          updates.phone_hash = null;
         } else {
           const phone = normalizePhone(req.body.phone);
           if (!phone) throw new HttpError(422, 'Enter a valid phone number, e.g. +15551234567');
           updates.phone_enc = encrypt(phone);
+          updates.phone_hash = lookupHash(phone);
         }
       }
       const enabling = updates.inactivity_enabled === true && !req.user.inactivity_enabled;
@@ -72,7 +74,7 @@ router.patch('/',
         [req.user.id, ...keys.map((k) => updates[k])]
       );
       await audit.record({ userId: req.user.id, actorId: req.user.id, action: 'user.settings_updated',
-        details: { fields: keys.filter((k) => k !== 'phone_enc').concat(updates.phone_enc !== undefined ? ['phone'] : []) },
+        details: { fields: keys.filter((k) => !k.startsWith('phone_')).concat(updates.phone_enc !== undefined ? ['phone'] : []) },
         ip: req.ip });
       res.json({ user: serializeUser(rows[0]) });
     } catch (err) {
