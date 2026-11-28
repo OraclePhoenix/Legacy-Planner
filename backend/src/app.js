@@ -30,6 +30,7 @@ function createApp() {
   app.use('/api/templates', authenticate, require('./routes/templates'));
   app.use('/api/activations', authenticate, require('./routes/activations'));
   app.use('/api/trustees', authenticate, require('./routes/trustees'));
+  app.use('/api/vault', authenticate, require('./routes/vault'));
   app.use('/api/audit', authenticate, require('./routes/audit'));
   app.use('/api/admin', authenticate, requireRole('admin'), require('./routes/admin'));
 

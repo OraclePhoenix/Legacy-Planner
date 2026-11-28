@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { api } from '../api/client.js';
 import { useApi, formatDateTime } from '../hooks.js';
 import { Alert, Field, Modal, StatusBadge } from '../components/ui.jsx';
+import { EntryList } from './Vault.jsx';
 
 const ACTIONS = {
   report: { title: 'Report that something has happened', button: 'Report', path: (p) => `/trustees/people/${p.id}/report` },
@@ -77,6 +78,15 @@ function PeopleWhoTrustMe() {
   const [action, setAction] = useState(null);
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
+  const [notes, setNotes] = useState(null);
+
+  const readNotes = async (p) => {
+    try {
+      setNotes(await api(`/trustees/people/${p.id}/vault`));
+    } catch (err) {
+      setNotes({ name: p.name, entries: [], error: err.message });
+    }
+  };
 
   const answer = async (inv, verb) => {
     await api(`/trustees/invitations/${inv.id}/${verb}`, { method: 'POST' });
@@ -123,7 +133,9 @@ function PeopleWhoTrustMe() {
                 {run.status === 'scheduled' && <>Messages send at {formatDateTime(run.dispatchAt)} unless they sign in.</>}
               </p>
             ) : <p className="muted">Nothing in progress.</p>}
+            {p.vaultAvailable && <p>{p.name} left notes for their emergency contacts.</p>}
             <div className="actions">
+              {p.vaultAvailable && <button className="btn btn-primary" onClick={() => readNotes(p)}>Read what they left for you</button>}
               {!run && p.canReport && <button className="btn btn-danger" onClick={() => setAction({ kind: 'report', person: p })}>Report that something has happened</button>}
               {run?.status === 'awaiting_trustee' && p.canConfirm && !run.reportedByMe && (
                 <button className="btn btn-danger" onClick={() => setAction({ kind: 'confirm', person: p })}>Confirm sending</button>
@@ -136,6 +148,12 @@ function PeopleWhoTrustMe() {
         );
       })}
       {people.data?.people.length === 0 && invites.data?.invitations.length === 0 && <p className="muted">Nobody has added you yet.</p>}
+
+      <Modal open={Boolean(notes)} title={notes ? `Notes from ${notes.name}` : ''} onClose={() => setNotes(null)}>
+        <Alert>{notes?.error}</Alert>
+        {notes && <EntryList entries={notes.entries} />}
+        <div className="actions"><button className="btn" onClick={() => setNotes(null)}>Close</button></div>
+      </Modal>
 
       <Modal open={Boolean(action)} title={action ? ACTIONS[action.kind].title : ''} onClose={close}>
         <form onSubmit={submit}>

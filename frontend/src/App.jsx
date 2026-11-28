@@ -11,12 +11,14 @@ import Trusted from './pages/Trusted.jsx';
 import Settings from './pages/Settings.jsx';
 import Admin from './pages/Admin.jsx';
 import CheckIn from './pages/CheckIn.jsx';
+import Vault from './pages/Vault.jsx';
 
 const NAV = [
   ['/', 'Dashboard'],
   ['/checklist', 'Checklist'],
   ['/contacts', 'Contacts'],
   ['/messages', 'Messages'],
+  ['/vault', 'For my people'],
   ['/send', 'Send'],
   ['/trusted', 'Emergency contacts'],
   ['/activity', 'Activity'],
@@ -55,6 +57,7 @@ export default function App() {
           <Route path="/checklist" element={<Checklist />} />
           <Route path="/contacts" element={<Contacts />} />
           <Route path="/messages" element={<Messages />} />
+          <Route path="/vault" element={<Vault />} />
           <Route path="/send" element={<SendPage />} />
           <Route path="/activity" element={<Activity />} />
           <Route path="/trusted" element={<Trusted />} />
