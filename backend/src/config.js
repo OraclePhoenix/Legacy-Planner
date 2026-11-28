@@ -14,6 +14,9 @@ const config = {
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || '12h',
   encryptionKey: required('ENCRYPTION_KEY'),
   frontendUrl: process.env.FRONTEND_URL || 'http://localhost:3000',
+  // Public https address of this API, e.g. https://planner.example.com. Needed for
+  // Twilio delivery receipts and replies; leave blank if the API is not reachable from the internet.
+  publicApiUrl: (process.env.PUBLIC_API_URL || '').replace(/\/+$/, ''),
   defaultPhoneCountry: process.env.DEFAULT_PHONE_COUNTRY || 'US',
   // Master switch: when false the dispatcher never sends, scheduled runs simply wait.
   notificationsEnabled: bool(process.env.NOTIFICATIONS_ENABLED, true),
@@ -21,6 +24,11 @@ const config = {
   authRateLimit: parseInt(process.env.AUTH_RATE_LIMIT || '20', 10),
   schedulerEnabled: bool(process.env.SCHEDULER_ENABLED, true),
   schedulerIntervalMs: parseInt(process.env.SCHEDULER_INTERVAL_MS || '60000', 10),
+  // SMTP connection string, e.g. smtps://user:pass@smtp.example.com:465. Blank means mock mode.
+  email: {
+    smtpUrl: process.env.SMTP_URL || '',
+    from: process.env.EMAIL_FROM || '',
+  },
   twilio: {
     accountSid: process.env.TWILIO_ACCOUNT_SID || '',
     authToken: process.env.TWILIO_AUTH_TOKEN || '',

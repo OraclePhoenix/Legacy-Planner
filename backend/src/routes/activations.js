@@ -8,7 +8,7 @@ const activations = require('../services/activations');
 const audit = require('../services/audit');
 const sms = require('../services/sms');
 const config = require('../config');
-const { serializeActivation } = require('./serializers');
+const { serializeActivation, serializeDelivery } = require('./serializers');
 const HttpError = require('../utils/httpError');
 
 const router = express.Router();
@@ -36,6 +36,7 @@ router.get('/', async (req, res, next) => {
       activations: rows.map(serializeActivation),
       current: rows.map(serializeActivation).find((a) => activations.OPEN_STATUSES.includes(a.status)) || null,
       smsMode: sms.isLive() ? 'live' : 'mock',
+      deliveryReceipts: Boolean(sms.statusCallbackUrl()),
       notificationsEnabled: config.notificationsEnabled,
       confirmationPhrase: CONFIRMATION_PHRASE,
     });
@@ -47,12 +48,14 @@ router.get('/', async (req, res, next) => {
 router.get('/:id/deliveries', param('id').isUUID(), validate, async (req, res, next) => {
   try {
     const { rows } = await db.query(
-      `SELECT d.status, d.error, d.created_at, d.contact_id, d.template_id FROM deliveries d
+      `SELECT d.*, c.name_enc, t.name AS template_name FROM deliveries d
          JOIN activations a ON a.id = d.activation_id
+         LEFT JOIN contacts c ON c.id = d.contact_id
+         LEFT JOIN message_templates t ON t.id = d.template_id
         WHERE a.id = $1 AND a.user_id = $2 ORDER BY d.created_at`,
       [req.params.id, req.user.id]
     );
-    res.json({ deliveries: rows });
+    res.json({ deliveries: rows.map(serializeDelivery) });
   } catch (err) {
     next(err);
   }

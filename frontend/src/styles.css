@@ -47,10 +47,17 @@ a { color: var(--primary); }
 .topbar nav { display: flex; flex-wrap: wrap; gap: .25rem; flex: 1; }
 .topbar nav a { padding: .35rem .6rem; border-radius: 6px; text-decoration: none; color: var(--text); }
 .topbar nav a.active { background: var(--info-bg); color: var(--primary); font-weight: 600; }
+.menu-toggle { display: none; }
 @media (max-width: 700px) {
-  .topbar { justify-content: space-between; }
-  .topbar nav { order: 3; flex-basis: 100%; }
+  .topbar { justify-content: space-between; padding-top: max(.75rem, env(safe-area-inset-top)); }
+  .menu-toggle { display: inline-block; margin-left: auto; padding: .35rem .8rem; }
+  .topbar nav { order: 3; flex-basis: 100%; display: none; flex-direction: column; }
+  .topbar nav.open { display: flex; }
+  .topbar nav a { padding: .65rem .6rem; }
+  .content { padding-bottom: max(4rem, env(safe-area-inset-bottom)); }
+  input, select, textarea { font-size: 16px; }
 }
+.offline { background: var(--warning-bg); text-align: center; padding: .5rem 1rem; }
 .content { max-width: 1000px; margin: 0 auto; padding: 1.5rem 1rem 4rem; }
 
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 1.25rem; margin-bottom: 1rem; }
@@ -124,3 +131,12 @@ code { font-size: .8rem; word-break: break-all; }
 .auth-page { min-height: 100vh; display: grid; place-items: center; padding: 1rem; }
 .auth-card { width: min(400px, 100%); display: flex; flex-direction: column; }
 .auth-card .btn-link { margin-top: .75rem; }
+.badge-retrying, .badge-sending { background: var(--warning-bg); }
+.badge-undelivered { background: var(--error-bg); }
+.codes { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: .4rem; }
+.codes code { font-size: 1rem; }
+.qr { display: block; background: #fff; padding: .5rem; border-radius: 8px; margin: .5rem 0; }
+.vault-entry { border-top: 1px solid var(--border); padding-top: .75rem; margin-top: .75rem; }
+.vault-entry:first-of-type { border-top: none; margin-top: 0; padding-top: 0; }
+.vault-entry h3, .vault-entry h4 { font-size: 1rem; margin: 0 0 .25rem; }
+.vault-group h3 { font-size: 1rem; margin: 1rem 0 .5rem; color: var(--muted); }

@@ -12,6 +12,15 @@ const STATUS_TEXT = {
   dispatching: 'Messages are being sent now.',
 };
 
+const DELIVERY_TEXT = {
+  sending: 'Sending now.',
+  retrying: 'Could not be sent yet; it will be tried again.',
+  sent: 'Accepted by the text provider.',
+  delivered: 'Delivered to the phone.',
+  undelivered: 'The phone network could not deliver it.',
+  failed: 'Could not be sent.',
+};
+
 export default function SendPage() {
   const { user } = useAuth();
   const runs = useApi('/activations');
@@ -23,6 +32,13 @@ export default function SendPage() {
   const [error, setError] = useState('');
   const [cancelOpen, setCancelOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [details, setDetails] = useState(null);
+
+  const showDetails = async (a) => {
+    setDetails({ run: a, rows: null });
+    const { deliveries } = await api(`/activations/${a.id}/deliveries`);
+    setDetails({ run: a, rows: deliveries });
+  };
 
   const byId = Object.fromEntries((contacts.data?.contacts || []).map((c) => [c.id, c]));
   const plan = (templates.data?.templates || []).flatMap((t) => t.contactIds.map((id) => ({ t, c: byId[id] }))).filter((p) => p.c);
@@ -100,7 +116,7 @@ export default function SendPage() {
       <section className="card">
         <h2>Past runs</h2>
         <table>
-          <thead><tr><th>Started</th><th>How</th><th>Status</th><th>Finished</th></tr></thead>
+          <thead><tr><th>Started</th><th>How</th><th>Status</th><th>Finished</th><th><span className="sr-only">Details</span></th></tr></thead>
           <tbody>
             {runs.data?.activations.map((a) => (
               <tr key={a.id}>
@@ -108,16 +124,43 @@ export default function SendPage() {
                 <td>{{ manual: 'Sent by you', inactivity: 'Inactivity', trustee: 'Emergency contact report' }[a.source]}</td>
                 <td><StatusBadge status={a.status} />{a.cancelReason && <span className="muted"> ({a.cancelReason.replace(/_/g, ' ')})</span>}</td>
                 <td>{formatDateTime(a.completedAt)}</td>
+                <td>{['dispatching', 'sent', 'failed'].includes(a.status) && <button className="btn-link" onClick={() => showDetails(a)}>Who got what</button>}</td>
               </tr>
             ))}
           </tbody>
         </table>
       </section>
 
+      <Modal open={Boolean(details)} title="Delivery details" onClose={() => setDetails(null)}>
+        {details?.rows === null && <p>Loading…</p>}
+        {details?.rows && (
+          <ul className="plain review">
+            {details.rows.map((d) => (
+              <li key={d.id}>
+                <strong>{d.contactName || 'Deleted contact'}</strong> <span className="muted">{d.templateName} by {d.channel === 'email' ? 'email' : 'text'}</span>{' '}
+                <StatusBadge status={d.status} />
+                <br />
+                <span className="muted">
+                  {DELIVERY_TEXT[d.status]}
+                  {d.attempts > 1 && ` Tried ${d.attempts} times.`}
+                  {d.status === 'retrying' && d.nextAttemptAt && ` Next try ${formatDateTime(d.nextAttemptAt)}.`}
+                  {d.error && ` ${d.error}`}
+                </span>
+              </li>
+            ))}
+            {details.rows.length === 0 && <li className="muted">Nothing was sent in this run.</li>}
+          </ul>
+        )}
+        {runs.data && !runs.data.deliveryReceipts && runs.data.smsMode === 'live' && (
+          <p className="hint">"Sent" means the text provider accepted it. Set PUBLIC_API_URL on the server to also see whether it reached the phone.</p>
+        )}
+        <div className="actions"><button className="btn" onClick={() => setDetails(null)}>Close</button></div>
+      </Modal>
+
       <Modal open={step === 1} title="Step 1 of 2: check who gets what" onClose={close}>
         <ul className="plain review">
           {plan.map(({ t, c }) => (
-            <li key={`${t.id}-${c.id}`}><strong>{c.name}</strong> <span className="muted">{c.phone}</span><br />“{t.body.replace(/\{\{\s*name\s*\}\}/gi, c.name)}”</li>
+            <li key={`${t.id}-${c.id}`}><strong>{c.name}</strong> <span className="muted">{[c.phone, c.email].filter(Boolean).join(' · ')}</span><br />“{t.body.replace(/\{\{\s*name\s*\}\}/gi, c.name)}”</li>
           ))}
         </ul>
         <div className="actions">

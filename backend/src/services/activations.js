@@ -1,6 +1,7 @@
 const db = require('../db');
 const audit = require('./audit');
 const sms = require('./sms');
+const email = require('./email');
 const config = require('../config');
 const clock = require('../utils/clock');
 const { decrypt } = require('../utils/crypto');
@@ -14,13 +15,28 @@ const HOUR = 60 * 60 * 1000;
 
 const addHours = (date, hours) => new Date(date.getTime() + hours * HOUR);
 
-async function alertOwner(user, body) {
-  const phone = decrypt(user.phone_enc);
-  if (!phone) return;
-  try {
-    await sms.send(phone, body);
-  } catch (err) {
-    console.error(`Failed to alert user ${user.id}:`, err.message);
+// `owner` is a users row or an activations row joined with the owner's fields.
+// With checkIn, the text also offers a one-tap link and the reply-OK option.
+async function alertOwner(owner, body, { checkIn = false } = {}) {
+  const phone = decrypt(owner.phone_enc);
+  const ownerId = owner.user_id || owner.id;
+  let link = null;
+  if (checkIn) link = await require('./checkins').createLink(ownerId).catch(() => null);
+  if (phone) {
+    try {
+      await sms.send(phone, link ? `${body} If you are fine, reply OK or tap ${link}` : body);
+    } catch (err) {
+      console.error(`Failed to text user ${ownerId}:`, err.message);
+    }
+  }
+  // Email is a second route in case the phone number has changed.
+  if (owner.email && email.isLive()) {
+    try {
+      await email.send({ to: owner.email, subject: 'Legacy Planner: action may be needed',
+        text: `${body.replace(/^Legacy Planner: /, '')}${link ? `\n\nIf you are fine, open this link to check in: ${link}` : ''}` });
+    } catch (err) {
+      console.error(`Failed to email user ${ownerId}:`, err.message);
+    }
   }
 }
 
@@ -109,7 +125,7 @@ async function cancelInactivityRuns(user, reason, ip) {
 // the caller has already checked that the confirmer may act for this owner.
 async function confirmRun(activationId, confirmer, kind, ip) {
   const { rows } = await db.query(
-    'SELECT a.*, u.dispatch_delay_hours, u.phone_enc FROM activations a JOIN users u ON u.id = a.user_id WHERE a.id = $1',
+    'SELECT a.*, u.dispatch_delay_hours, u.phone_enc, u.email FROM activations a JOIN users u ON u.id = a.user_id WHERE a.id = $1',
     [activationId]
   );
   const activation = rows[0];
@@ -126,7 +142,7 @@ async function confirmRun(activationId, confirmer, kind, ip) {
   await audit.record({ userId: activation.user_id, actorId: confirmer.id, action: `activation.${kind}_confirmed`,
     details: { activationId, dispatchAt }, ip });
   const who = kind === 'admin' ? 'An administrator' : 'Your emergency contact';
-  await alertOwner(activation, `Legacy Planner: ${who} confirmed your notification run. Messages send at ${dispatchAt.toISOString()} unless you sign in.`);
+  await alertOwner(activation, `Legacy Planner: ${who} confirmed your notification run. Messages send at ${dispatchAt.toISOString()} unless you check in.`, { checkIn: true });
   return row;
 }
 
@@ -147,7 +163,7 @@ async function reportByTrustee(owner, trustee, ip) {
   await audit.record({ userId: owner.id, actorId: trustee.id, action: 'activation.reported_by_trustee',
     details: { activationId: row.id, checkInDeadline: deadline }, ip });
   await alertOwner(owner, `Legacy Planner: ${trustee.name} reported that something has happened to you. `
-    + `If you are fine, sign in before ${deadline.toISOString()} to stop your messages being sent.`);
+    + `Your messages will be sent unless you check in before ${deadline.toISOString()}.`, { checkIn: true });
   return row;
 }
 
@@ -172,7 +188,7 @@ async function startInactivityChecks(now) {
       await audit.record({ userId: user.id, action: 'activation.checkin_requested',
         details: { activationId: row.id, checkInDeadline: deadline } });
       await alertOwner(user, `Legacy Planner: we haven't seen you in ${user.inactivity_days} days. `
-        + `Sign in before ${deadline.toISOString()} or your prepared messages will be sent.`);
+        + `Check in before ${deadline.toISOString()} or your prepared messages will be sent.`, { checkIn: true });
       started += 1;
     } catch (err) {
       if (err.status !== 409) throw err;
@@ -200,7 +216,7 @@ async function cancelRunsForActiveUsers(now) {
 
 async function escalateExpiredCheckins(now) {
   const { rows } = await db.query(
-    `SELECT a.*, u.require_admin_confirmation, u.require_trustee_confirmation, u.dispatch_delay_hours, u.phone_enc
+    `SELECT a.*, u.require_admin_confirmation, u.require_trustee_confirmation, u.dispatch_delay_hours, u.phone_enc, u.email
        FROM activations a JOIN users u ON u.id = a.user_id
       WHERE a.status = 'checkin_pending' AND a.check_in_deadline <= $1`,
     [now]
@@ -214,70 +230,155 @@ async function escalateExpiredCheckins(now) {
     await audit.record({ userId: activation.user_id, action: `activation.${row.status}`,
       details: { activationId: row.id, dispatchAt: row.dispatch_at } });
     if (row.status === 'scheduled') {
-      await alertOwner(activation, `Legacy Planner: final notice. Your messages send at ${row.dispatch_at.toISOString()} unless you sign in.`);
+      await alertOwner(activation, `Legacy Planner: final notice. Your messages send at ${row.dispatch_at.toISOString()} unless you check in.`, { checkIn: true });
     }
   }
   return rows.length;
 }
 
-async function dispatch(activation, now) {
-  const claimed = await transition(db, activation.id, ['scheduled'], { status: 'dispatching' });
-  if (!claimed) return null;
+// Each text gets a few tries before it counts as failed: now, then after
+// these delays. A run stays "dispatching" until every text has an outcome.
+const RETRY_DELAYS_MINUTES = [5, 30];
+const MAX_ATTEMPTS = RETRY_DELAYS_MINUTES.length + 1;
+// A text still marked "sending" this long means the server stopped mid-send.
+// It is not retried, because it may already have gone out.
+const STALE_SENDING_MINUTES = 10;
+const MINUTE = 60 * 1000;
 
-  const { rows: messages } = await db.query(
-    `SELECT t.id AS template_id, t.body_enc, c.id AS contact_id, c.name_enc, c.phone_enc
+const renderBody = (bodyEnc, nameEnc) => {
+  const name = decrypt(nameEnc);
+  return decrypt(bodyEnc).replace(/\{\{\s*name\s*\}\}/gi, name);
+};
+
+// `message` is { channel, to, subject, text }.
+async function attemptSend(delivery, message, now) {
+  try {
+    const { id, status } = message.channel === 'email'
+      ? await email.send({ to: message.to, subject: message.subject, text: message.text })
+      : await sms.send(message.to, message.text);
+    await db.query(
+      `UPDATE deliveries SET status = 'sent', provider_id = $2, provider_status = $3, error = NULL,
+              last_attempt_at = $4, next_attempt_at = NULL, updated_at = now() WHERE id = $1`,
+      [delivery.id, id, status || null, now]
+    );
+  } catch (err) {
+    const final = delivery.attempts >= MAX_ATTEMPTS;
+    await db.query(
+      `UPDATE deliveries SET status = $2, error = $3, last_attempt_at = $4, next_attempt_at = $5, updated_at = now()
+        WHERE id = $1`,
+      [delivery.id, final ? 'failed' : 'retrying', String(err.message).slice(0, 500), now,
+        final ? null : new Date(now.getTime() + RETRY_DELAYS_MINUTES[delivery.attempts - 1] * MINUTE)]
+    );
+  }
+}
+
+// Which channels a (message, contact) pair goes out on. If the chosen channel
+// isn't available for this contact, the other one is used instead.
+function channelsFor(templateChannel, contact) {
+  const has = { sms: Boolean(contact.phone_enc), email: Boolean(contact.email_enc) };
+  if (templateChannel === 'both') return ['sms', 'email'].filter((c) => has[c]);
+  const other = templateChannel === 'sms' ? 'email' : 'sms';
+  if (has[templateChannel]) return [templateChannel];
+  return has[other] ? [other] : [];
+}
+
+function composeMessage(channel, m, ownerName) {
+  const text = renderBody(m.body_enc, m.name_enc);
+  if (channel === 'email') {
+    return { channel, to: decrypt(m.email_enc), text,
+      subject: decrypt(m.subject_enc) || `A message from ${ownerName}` };
+  }
+  return { channel, to: decrypt(m.phone_enc), text };
+}
+
+// Sends whatever this run still owes: first tries, due retries, and recovery
+// after a crash. Each (message, contact, channel) row is claimed before
+// sending, so two servers or two passes can never send the same thing twice.
+async function deliver(activation, now) {
+  const { rows: [owner] } = await db.query('SELECT name FROM users WHERE id = $1', [activation.user_id]);
+  const { rows: pairs } = await db.query(
+    `SELECT t.id AS template_id, t.body_enc, t.channel AS template_channel, t.subject_enc,
+            c.id AS contact_id, c.name_enc, c.phone_enc, c.email_enc
        FROM message_templates t
        JOIN template_recipients tr ON tr.template_id = t.id
        JOIN contacts c ON c.id = tr.contact_id
-      WHERE t.user_id = $1
-        AND NOT EXISTS (SELECT 1 FROM deliveries d WHERE d.activation_id = $2
-                          AND d.template_id = t.id AND d.contact_id = c.id)`,
-    [activation.user_id, activation.id]
+      WHERE t.user_id = $1`,
+    [activation.user_id]
   );
-
-  for (const m of messages) {
-    const name = decrypt(m.name_enc);
-    const body = decrypt(m.body_enc).replace(/\{\{\s*name\s*\}\}/gi, name);
-    let status = 'sent';
-    let providerId = null;
-    let error = null;
-    try {
-      ({ id: providerId } = await sms.send(decrypt(m.phone_enc), body));
-    } catch (err) {
-      status = 'failed';
-      error = err.message.slice(0, 500);
+  const { rows: existing } = await db.query(
+    'SELECT template_id, contact_id, channel FROM deliveries WHERE activation_id = $1', [activation.id]
+  );
+  const already = new Set(existing.map((d) => `${d.template_id}:${d.contact_id}:${d.channel}`));
+  for (const m of pairs) {
+    for (const channel of channelsFor(m.template_channel, m)) {
+      if (already.has(`${m.template_id}:${m.contact_id}:${channel}`)) continue;
+      const { rows: [delivery] } = await db.query(
+        `INSERT INTO deliveries (activation_id, template_id, contact_id, channel, status, attempts, last_attempt_at)
+         VALUES ($1, $2, $3, $4, 'sending', 1, $5) ON CONFLICT DO NOTHING RETURNING id, attempts`,
+        [activation.id, m.template_id, m.contact_id, channel, now]
+      );
+      if (delivery) await attemptSend(delivery, composeMessage(channel, m, owner.name), now);
     }
-    await db.query(
-      `INSERT INTO deliveries (activation_id, template_id, contact_id, status, provider_id, error)
-       VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING`,
-      [activation.id, m.template_id, m.contact_id, status, providerId, error]
-    );
   }
 
+  const { rows: retries } = await db.query(
+    `UPDATE deliveries SET status = 'sending', attempts = attempts + 1, last_attempt_at = $2, updated_at = now()
+      WHERE activation_id = $1 AND status = 'retrying' AND next_attempt_at <= $2
+      RETURNING id, attempts, template_id, contact_id, channel`,
+    [activation.id, now]
+  );
+  for (const delivery of retries) {
+    const { rows: [m] } = await db.query(
+      `SELECT t.body_enc, t.subject_enc, c.name_enc, c.phone_enc, c.email_enc FROM message_templates t, contacts c
+        WHERE t.id = $1 AND c.id = $2`,
+      [delivery.template_id, delivery.contact_id]
+    );
+    const message = m && composeMessage(delivery.channel, m, owner.name);
+    if (!message || !message.to) {
+      await db.query(
+        "UPDATE deliveries SET status = 'failed', error = 'Message or contact was deleted or changed', updated_at = now() WHERE id = $1",
+        [delivery.id]
+      );
+      continue;
+    }
+    await attemptSend(delivery, message, now);
+  }
+
+  await db.query(
+    `UPDATE deliveries SET status = 'failed', error = 'Outcome unknown: the server stopped while sending', updated_at = now()
+      WHERE activation_id = $1 AND status = 'sending' AND last_attempt_at < $2`,
+    [activation.id, new Date(now.getTime() - STALE_SENDING_MINUTES * MINUTE)]
+  );
+
   const { rows: [counts] } = await db.query(
-    `SELECT count(*) FILTER (WHERE status = 'sent')::int AS sent,
-            count(*) FILTER (WHERE status = 'failed')::int AS failed
+    `SELECT count(*) FILTER (WHERE status IN ('sent', 'delivered'))::int AS sent,
+            count(*) FILTER (WHERE status IN ('failed', 'undelivered'))::int AS failed,
+            count(*) FILTER (WHERE status IN ('sending', 'retrying'))::int AS pending
        FROM deliveries WHERE activation_id = $1`,
     [activation.id]
   );
+  if (counts.pending > 0) return null;
   const finalStatus = counts.sent > 0 || counts.failed === 0 ? 'sent' : 'failed';
   const done = await transition(db, activation.id, ['dispatching'], { status: finalStatus, completed_at: now });
-  await audit.record({ userId: activation.user_id, action: `activation.${finalStatus}`,
-    details: { activationId: activation.id, ...counts } });
+  if (done) {
+    await audit.record({ userId: activation.user_id, action: `activation.${finalStatus}`,
+      details: { activationId: activation.id, sent: counts.sent, failed: counts.failed } });
+  }
   return done;
 }
 
 async function dispatchDue(now) {
   if (!config.notificationsEnabled) return 0;
-  const { rows } = await db.query(
-    "SELECT * FROM activations WHERE status = 'scheduled' AND dispatch_at <= $1 ORDER BY dispatch_at",
+  await db.query(
+    "UPDATE activations SET status = 'dispatching', updated_at = now() WHERE status = 'scheduled' AND dispatch_at <= $1",
     [now]
   );
-  let sent = 0;
+  const { rows } = await db.query("SELECT * FROM activations WHERE status = 'dispatching' ORDER BY dispatch_at");
+  let finished = 0;
   for (const activation of rows) {
-    if (await dispatch(activation, now)) sent += 1;
+    if (await deliver(activation, now)) finished += 1;
   }
-  return sent;
+  return finished;
 }
 
 // One pass of the background job. Order matters: a user who came back is

@@ -42,7 +42,7 @@ describe('managing emergency contacts', () => {
 
     const people = (await api(trustee).get('/api/trustees/people').expect(200)).body.people;
     expect(people).toEqual([expect.objectContaining({ id: owner.id, canReport: true, currentRun: null })]);
-    expect(Object.keys(people[0]).sort()).toEqual(['canConfirm', 'canReport', 'currentRun', 'email', 'id', 'name']);
+    expect(Object.keys(people[0]).sort()).toEqual(['canConfirm', 'canReport', 'currentRun', 'email', 'id', 'name', 'vaultAvailable']);
   });
 
   test('trustee confirmation cannot be required until a confirming contact has accepted', async () => {
