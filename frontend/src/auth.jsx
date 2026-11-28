@@ -20,6 +20,8 @@ export function AuthProvider({ children }) {
 
   const signIn = async (path, body) => {
     const data = await api(`/auth/${path}`, { method: 'POST', body });
+    // Two-step sign-in: the password was right but a code is still needed.
+    if (!data.token) return data;
     tokenStore.set(data.token);
     setUser(data.user);
     return data;

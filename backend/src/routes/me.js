@@ -10,6 +10,7 @@ const activations = require('../services/activations');
 const { serializeUser } = require('./serializers');
 const { passwordRule } = require('./auth');
 const sms = require('../services/sms');
+const twoFactor = require('../services/twoFactor');
 const { encrypt, decrypt, lookupHash } = require('../utils/crypto');
 const { normalizePhone } = require('../utils/phone');
 const HttpError = require('../utils/httpError');
@@ -127,6 +128,58 @@ router.post('/test-message',
       next(err);
     }
   });
+
+async function requirePassword(req) {
+  if (typeof req.body.password !== 'string' || !(await bcrypt.compare(req.body.password, req.user.password_hash))) {
+    throw new HttpError(403, 'Password is incorrect');
+  }
+}
+
+// Two-step sign-in. Setup is two calls so a code from the app proves it was
+// added correctly before the account starts requiring it.
+router.post('/two-factor/setup', body('password').isString(), validate, async (req, res, next) => {
+  try {
+    await requirePassword(req);
+    if (req.user.totp_enabled) throw new HttpError(409, 'Two-step sign-in is already on');
+    res.json(await twoFactor.startSetup(req.user));
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/two-factor/enable', body('code').isString(), validate, async (req, res, next) => {
+  try {
+    const recoveryCodes = await twoFactor.enable(req.user, req.body.code, req.ip);
+    res.json({ recoveryCodes });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/two-factor/disable', body('password').isString(), body('code').isString(), validate, async (req, res, next) => {
+  try {
+    await requirePassword(req);
+    if (!req.user.totp_enabled) return res.json({ ok: true });
+    await twoFactor.checkCode(req.user, req.body.code, req.ip);
+    await twoFactor.disable(req.user.id, req.ip);
+    res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/two-factor/recovery-codes', body('password').isString(), body('code').isString(), validate, async (req, res, next) => {
+  try {
+    await requirePassword(req);
+    if (!req.user.totp_enabled) throw new HttpError(409, 'Two-step sign-in is off');
+    await twoFactor.checkCode(req.user, req.body.code, req.ip);
+    const recoveryCodes = await twoFactor.newRecoveryCodes(req.user.id);
+    await audit.record({ userId: req.user.id, actorId: req.user.id, action: 'user.recovery_codes_replaced', ip: req.ip });
+    res.json({ recoveryCodes });
+  } catch (err) {
+    next(err);
+  }
+});
 
 router.post('/password',
   body('currentPassword').isString().notEmpty(),

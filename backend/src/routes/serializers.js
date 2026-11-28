@@ -13,6 +13,7 @@ const serializeUser = (u) => ({
   dispatchDelayHours: u.dispatch_delay_hours,
   requireAdminConfirmation: u.require_admin_confirmation,
   requireTrusteeConfirmation: u.require_trustee_confirmation,
+  twoFactorEnabled: Boolean(u.totp_enabled),
   createdAt: u.created_at,
 });
 

@@ -10,6 +10,7 @@ const audit = require('../services/audit');
 const activations = require('../services/activations');
 const passwordReset = require('../services/passwordReset');
 const checkins = require('../services/checkins');
+const twoFactor = require('../services/twoFactor');
 const { serializeUser } = require('./serializers');
 const clock = require('../utils/clock');
 const HttpError = require('../utils/httpError');
@@ -45,6 +46,7 @@ router.post('/register',
 router.post('/login',
   body('email').isEmail().normalizeEmail(),
   body('password').isString().notEmpty(),
+  body('code').optional().isString().isLength({ max: 20 }),
   validate,
   async (req, res, next) => {
     try {
@@ -52,10 +54,18 @@ router.post('/login',
       const user = rows[0];
       const ok = user && (await bcrypt.compare(req.body.password, user.password_hash));
       if (!ok) throw new HttpError(401, 'Invalid email or password');
+      // With two-step sign-in on, the password alone only unlocks the code prompt.
+      let usedRecovery = false;
+      if (user.totp_enabled) {
+        if (!req.body.code) return res.json({ twoFactorRequired: true });
+        ({ usedRecovery } = await twoFactor.checkCode(user, req.body.code, req.ip));
+      }
       await db.query('UPDATE users SET last_active_at = $2 WHERE id = $1', [user.id, clock.now()]);
       const cancelled = await activations.cancelInactivityRuns(user, 'user_signed_in', req.ip);
       await audit.record({ userId: user.id, actorId: user.id, action: 'user.login', ip: req.ip });
-      res.json({ token: signToken(user), user: serializeUser(user), cancelledInactivityRuns: cancelled });
+      const body = { token: signToken(user), user: serializeUser(user), cancelledInactivityRuns: cancelled };
+      if (usedRecovery) body.recoveryCodesLeft = await twoFactor.remainingRecoveryCodes(user.id);
+      res.json(body);
     } catch (err) {
       next(err);
     }

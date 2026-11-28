@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { api, tokenStore } from '../api/client.js';
 import { useAuth } from '../auth.jsx';
 import { Alert, Field } from '../components/ui.jsx';
+import TwoFactor from '../components/TwoFactor.jsx';
 
 export default function Settings() {
   const { user, setUser } = useAuth();
@@ -91,6 +92,8 @@ export default function Settings() {
         </p>
         <button className="btn btn-primary">Save settings</button>
       </form>
+
+      <TwoFactor />
 
       <form className="card" onSubmit={changePassword}>
         <h2>Change password</h2>
