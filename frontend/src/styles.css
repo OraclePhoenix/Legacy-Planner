@@ -47,10 +47,17 @@ a { color: var(--primary); }
 .topbar nav { display: flex; flex-wrap: wrap; gap: .25rem; flex: 1; }
 .topbar nav a { padding: .35rem .6rem; border-radius: 6px; text-decoration: none; color: var(--text); }
 .topbar nav a.active { background: var(--info-bg); color: var(--primary); font-weight: 600; }
+.menu-toggle { display: none; }
 @media (max-width: 700px) {
-  .topbar { justify-content: space-between; }
-  .topbar nav { order: 3; flex-basis: 100%; }
+  .topbar { justify-content: space-between; padding-top: max(.75rem, env(safe-area-inset-top)); }
+  .menu-toggle { display: inline-block; margin-left: auto; padding: .35rem .8rem; }
+  .topbar nav { order: 3; flex-basis: 100%; display: none; flex-direction: column; }
+  .topbar nav.open { display: flex; }
+  .topbar nav a { padding: .65rem .6rem; }
+  .content { padding-bottom: max(4rem, env(safe-area-inset-bottom)); }
+  input, select, textarea { font-size: 16px; }
 }
+.offline { background: var(--warning-bg); text-align: center; padding: .5rem 1rem; }
 .content { max-width: 1000px; margin: 0 auto; padding: 1.5rem 1rem 4rem; }
 
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 1.25rem; margin-bottom: 1rem; }
