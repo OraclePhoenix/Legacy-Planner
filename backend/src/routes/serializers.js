@@ -55,4 +55,18 @@ const serializeActivation = (a) => ({
   ...(a.user_name ? { userName: a.user_name, userEmail: a.user_email } : {}),
 });
 
-module.exports = { serializeUser, serializeContact, serializeItem, serializeActivation };
+const serializeDelivery = (d) => ({
+  id: d.id,
+  contactId: d.contact_id,
+  contactName: d.name_enc ? decrypt(d.name_enc) : null,
+  templateId: d.template_id,
+  templateName: d.template_name || null,
+  status: d.status,
+  attempts: d.attempts,
+  nextAttemptAt: d.next_attempt_at,
+  error: d.error,
+  createdAt: d.created_at,
+  updatedAt: d.updated_at,
+});
+
+module.exports = { serializeUser, serializeContact, serializeItem, serializeActivation, serializeDelivery };

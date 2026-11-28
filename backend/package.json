@@ -8,6 +8,7 @@
     "dev": "node --watch src/server.js",
     "test": "jest --runInBand",
     "make-admin": "node scripts/make-admin.js",
+    "sms-test": "node scripts/sms-test.js",
     "migrate": "node -e \"require('./src/db').migrate().then(()=>process.exit(0))\""
   },
   "engines": {

@@ -220,11 +220,44 @@ async function escalateExpiredCheckins(now) {
   return rows.length;
 }
 
-async function dispatch(activation, now) {
-  const claimed = await transition(db, activation.id, ['scheduled'], { status: 'dispatching' });
-  if (!claimed) return null;
+// Each text gets a few tries before it counts as failed: now, then after
+// these delays. A run stays "dispatching" until every text has an outcome.
+const RETRY_DELAYS_MINUTES = [5, 30];
+const MAX_ATTEMPTS = RETRY_DELAYS_MINUTES.length + 1;
+// A text still marked "sending" this long means the server stopped mid-send.
+// It is not retried, because it may already have gone out.
+const STALE_SENDING_MINUTES = 10;
+const MINUTE = 60 * 1000;
 
-  const { rows: messages } = await db.query(
+const renderBody = (bodyEnc, nameEnc) => {
+  const name = decrypt(nameEnc);
+  return decrypt(bodyEnc).replace(/\{\{\s*name\s*\}\}/gi, name);
+};
+
+async function attemptSend(delivery, to, body, now) {
+  try {
+    const { id, status } = await sms.send(to, body);
+    await db.query(
+      `UPDATE deliveries SET status = 'sent', provider_id = $2, provider_status = $3, error = NULL,
+              last_attempt_at = $4, next_attempt_at = NULL, updated_at = now() WHERE id = $1`,
+      [delivery.id, id, status || null, now]
+    );
+  } catch (err) {
+    const final = delivery.attempts >= MAX_ATTEMPTS;
+    await db.query(
+      `UPDATE deliveries SET status = $2, error = $3, last_attempt_at = $4, next_attempt_at = $5, updated_at = now()
+        WHERE id = $1`,
+      [delivery.id, final ? 'failed' : 'retrying', String(err.message).slice(0, 500), now,
+        final ? null : new Date(now.getTime() + RETRY_DELAYS_MINUTES[delivery.attempts - 1] * MINUTE)]
+    );
+  }
+}
+
+// Sends whatever this run still owes: first tries, due retries, and recovery
+// after a crash. Each (message, contact) row is claimed before sending, so two
+// servers or two passes can never send the same text twice.
+async function deliver(activation, now) {
+  const { rows: pending } = await db.query(
     `SELECT t.id AS template_id, t.body_enc, c.id AS contact_id, c.name_enc, c.phone_enc
        FROM message_templates t
        JOIN template_recipients tr ON tr.template_id = t.id
@@ -234,50 +267,72 @@ async function dispatch(activation, now) {
                           AND d.template_id = t.id AND d.contact_id = c.id)`,
     [activation.user_id, activation.id]
   );
-
-  for (const m of messages) {
-    const name = decrypt(m.name_enc);
-    const body = decrypt(m.body_enc).replace(/\{\{\s*name\s*\}\}/gi, name);
-    let status = 'sent';
-    let providerId = null;
-    let error = null;
-    try {
-      ({ id: providerId } = await sms.send(decrypt(m.phone_enc), body));
-    } catch (err) {
-      status = 'failed';
-      error = err.message.slice(0, 500);
-    }
-    await db.query(
-      `INSERT INTO deliveries (activation_id, template_id, contact_id, status, provider_id, error)
-       VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING`,
-      [activation.id, m.template_id, m.contact_id, status, providerId, error]
+  for (const m of pending) {
+    const { rows: [delivery] } = await db.query(
+      `INSERT INTO deliveries (activation_id, template_id, contact_id, status, attempts, last_attempt_at)
+       VALUES ($1, $2, $3, 'sending', 1, $4) ON CONFLICT DO NOTHING RETURNING id, attempts`,
+      [activation.id, m.template_id, m.contact_id, now]
     );
+    if (delivery) await attemptSend(delivery, decrypt(m.phone_enc), renderBody(m.body_enc, m.name_enc), now);
   }
 
+  const { rows: retries } = await db.query(
+    `UPDATE deliveries SET status = 'sending', attempts = attempts + 1, last_attempt_at = $2, updated_at = now()
+      WHERE activation_id = $1 AND status = 'retrying' AND next_attempt_at <= $2
+      RETURNING id, attempts, template_id, contact_id`,
+    [activation.id, now]
+  );
+  for (const delivery of retries) {
+    const { rows: [m] } = await db.query(
+      `SELECT t.body_enc, c.name_enc, c.phone_enc FROM message_templates t, contacts c
+        WHERE t.id = $1 AND c.id = $2`,
+      [delivery.template_id, delivery.contact_id]
+    );
+    if (!m) {
+      await db.query(
+        "UPDATE deliveries SET status = 'failed', error = 'Message or contact was deleted', updated_at = now() WHERE id = $1",
+        [delivery.id]
+      );
+      continue;
+    }
+    await attemptSend(delivery, decrypt(m.phone_enc), renderBody(m.body_enc, m.name_enc), now);
+  }
+
+  await db.query(
+    `UPDATE deliveries SET status = 'failed', error = 'Outcome unknown: the server stopped while sending', updated_at = now()
+      WHERE activation_id = $1 AND status = 'sending' AND last_attempt_at < $2`,
+    [activation.id, new Date(now.getTime() - STALE_SENDING_MINUTES * MINUTE)]
+  );
+
   const { rows: [counts] } = await db.query(
-    `SELECT count(*) FILTER (WHERE status = 'sent')::int AS sent,
-            count(*) FILTER (WHERE status = 'failed')::int AS failed
+    `SELECT count(*) FILTER (WHERE status IN ('sent', 'delivered'))::int AS sent,
+            count(*) FILTER (WHERE status IN ('failed', 'undelivered'))::int AS failed,
+            count(*) FILTER (WHERE status IN ('sending', 'retrying'))::int AS pending
        FROM deliveries WHERE activation_id = $1`,
     [activation.id]
   );
+  if (counts.pending > 0) return null;
   const finalStatus = counts.sent > 0 || counts.failed === 0 ? 'sent' : 'failed';
   const done = await transition(db, activation.id, ['dispatching'], { status: finalStatus, completed_at: now });
-  await audit.record({ userId: activation.user_id, action: `activation.${finalStatus}`,
-    details: { activationId: activation.id, ...counts } });
+  if (done) {
+    await audit.record({ userId: activation.user_id, action: `activation.${finalStatus}`,
+      details: { activationId: activation.id, sent: counts.sent, failed: counts.failed } });
+  }
   return done;
 }
 
 async function dispatchDue(now) {
   if (!config.notificationsEnabled) return 0;
-  const { rows } = await db.query(
-    "SELECT * FROM activations WHERE status = 'scheduled' AND dispatch_at <= $1 ORDER BY dispatch_at",
+  await db.query(
+    "UPDATE activations SET status = 'dispatching', updated_at = now() WHERE status = 'scheduled' AND dispatch_at <= $1",
     [now]
   );
-  let sent = 0;
+  const { rows } = await db.query("SELECT * FROM activations WHERE status = 'dispatching' ORDER BY dispatch_at");
+  let finished = 0;
   for (const activation of rows) {
-    if (await dispatch(activation, now)) sent += 1;
+    if (await deliver(activation, now)) finished += 1;
   }
-  return sent;
+  return finished;
 }
 
 // One pass of the background job. Order matters: a user who came back is

@@ -22,6 +22,7 @@ function createApp() {
     res.json({ ok: true });
   });
 
+  app.use('/api/webhooks', require('./routes/webhooks'));
   app.use('/api/auth', require('./routes/auth').router);
   app.use('/api/me', authenticate, require('./routes/me'));
   app.use('/api/checklist', authenticate, require('./routes/checklist'));

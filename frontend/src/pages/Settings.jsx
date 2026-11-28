@@ -17,6 +17,14 @@ export default function Settings() {
   });
   const [pw, setPw] = useState({ currentPassword: '', password: '' });
   const [msg, setMsg] = useState({});
+  const sendTest = async () => {
+    try {
+      const res = await api('/me/test-message', { method: 'POST', body: {} });
+      setMsg({ ok: res.mode === 'mock' ? `Test mode: the server logged a test text to ${res.to} instead of sending it.` : `Test text sent to ${res.to}.` });
+    } catch (err) {
+      setMsg({ error: err.message });
+    }
+  };
   const set = (k, num) => (e) => setForm({ ...form, [k]: e.target.type === 'checkbox' ? e.target.checked : num ? Number(e.target.value) : e.target.value });
 
   const save = async (e) => {
@@ -53,6 +61,7 @@ export default function Settings() {
         <Field label="Your mobile number" id="sphone" hint="Check-in reminders and send warnings go here. International format, e.g. +14155550123.">
           <input id="sphone" type="tel" value={form.phone} onChange={set('phone')} aria-describedby="sphone-hint" />
         </Field>
+        {user.phone && <button type="button" className="btn" onClick={sendTest}>Send me a test text</button>}
 
         <h2>Automatic sending if I'm inactive</h2>
         <label className="check">

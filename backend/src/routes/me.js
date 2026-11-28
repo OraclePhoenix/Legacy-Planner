@@ -1,5 +1,6 @@
 const express = require('express');
 const bcrypt = require('bcryptjs');
+const rateLimit = require('express-rate-limit');
 const { body } = require('express-validator');
 const db = require('../db');
 const validate = require('../middleware/validate');
@@ -8,7 +9,8 @@ const audit = require('../services/audit');
 const activations = require('../services/activations');
 const { serializeUser } = require('./serializers');
 const { passwordRule } = require('./auth');
-const { encrypt } = require('../utils/crypto');
+const sms = require('../services/sms');
+const { encrypt, decrypt } = require('../utils/crypto');
 const { normalizePhone } = require('../utils/phone');
 const HttpError = require('../utils/httpError');
 
@@ -87,6 +89,42 @@ router.post('/check-in', async (req, res, next) => {
     next(err);
   }
 });
+
+const testLimiter = rateLimit({ windowMs: 60 * 60 * 1000, limit: 5, standardHeaders: true, legacyHeaders: false,
+  keyGenerator: (req) => req.user.id, message: { error: 'You can send 5 test texts an hour. Try again later.' } });
+
+// Sends a text to the owner's own number, optionally one of their prepared
+// messages, so they can see what recipients will get before it matters.
+router.post('/test-message',
+  testLimiter,
+  body('templateId').optional({ values: 'null' }).isUUID(),
+  validate,
+  async (req, res, next) => {
+    try {
+      const phone = decrypt(req.user.phone_enc);
+      if (!phone) throw new HttpError(422, 'Add your own phone number first');
+      let text = 'Legacy Planner test: texts from your plan reach this phone.';
+      if (req.body.templateId) {
+        const { rows } = await db.query('SELECT * FROM message_templates WHERE id = $1 AND user_id = $2',
+          [req.body.templateId, req.user.id]);
+        if (!rows[0]) throw new HttpError(404, 'Message not found');
+        text = `[Test] ${decrypt(rows[0].body_enc).replace(/\{\{\s*name\s*\}\}/gi, req.user.name)}`;
+      }
+      let result;
+      try {
+        result = await sms.send(phone, text);
+      } catch (err) {
+        await audit.record({ userId: req.user.id, actorId: req.user.id, action: 'user.test_message_failed',
+          details: { error: String(err.message).slice(0, 200) }, ip: req.ip });
+        throw new HttpError(502, `The text could not be sent: ${err.message}`);
+      }
+      await audit.record({ userId: req.user.id, actorId: req.user.id, action: 'user.test_message_sent',
+        details: { templateId: req.body.templateId || null }, ip: req.ip });
+      res.json({ ok: true, mode: sms.isLive() ? 'live' : 'mock', status: result.status, to: phone });
+    } catch (err) {
+      next(err);
+    }
+  });
 
 router.post('/password',
   body('currentPassword').isString().notEmpty(),

@@ -11,6 +11,19 @@ export default function Messages() {
   const [editing, setEditing] = useState(null);
   const [form, setForm] = useState(EMPTY);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  const sendTest = async (t) => {
+    setNotice('');
+    try {
+      const res = await api('/me/test-message', { method: 'POST', body: { templateId: t.id } });
+      setNotice(res.mode === 'mock'
+        ? `Test mode: the server logged "${t.name}" instead of texting ${res.to}.`
+        : `Sent "${t.name}" to your phone (${res.to}) as a test.`);
+    } catch (err) {
+      setNotice(err.message);
+    }
+  };
 
   const byId = Object.fromEntries((contacts.data?.contacts || []).map((c) => [c.id, c]));
   const open = (t) => { setEditing(t || 'new'); setForm(t ? { name: t.name, body: t.body, contactIds: t.contactIds } : EMPTY); setError(''); };
@@ -44,12 +57,14 @@ export default function Messages() {
         <h1>Messages</h1>
         <button className="btn btn-primary" onClick={() => open(null)}>Write a message</button>
       </div>
+      <Alert kind="info">{notice}</Alert>
       <p className="muted">Write what each person should receive. Use {'{{name}}'} to insert the recipient's name.</p>
       {templates.data?.templates.map((t) => (
         <section key={t.id} className="card">
           <div className="page-head">
             <h2>{t.name}</h2>
             <div>
+              <button className="btn-link" onClick={() => sendTest(t)}>Text it to me</button>
               <button className="btn-link" onClick={() => open(t)}>Edit</button>
               <button className="btn-link danger" onClick={() => remove(t)}>Delete</button>
             </div>
