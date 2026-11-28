@@ -24,6 +24,11 @@ const config = {
   authRateLimit: parseInt(process.env.AUTH_RATE_LIMIT || '20', 10),
   schedulerEnabled: bool(process.env.SCHEDULER_ENABLED, true),
   schedulerIntervalMs: parseInt(process.env.SCHEDULER_INTERVAL_MS || '60000', 10),
+  // SMTP connection string, e.g. smtps://user:pass@smtp.example.com:465. Blank means mock mode.
+  email: {
+    smtpUrl: process.env.SMTP_URL || '',
+    from: process.env.EMAIL_FROM || '',
+  },
   twilio: {
     accountSid: process.env.TWILIO_ACCOUNT_SID || '',
     authToken: process.env.TWILIO_AUTH_TOKEN || '',

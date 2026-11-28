@@ -1,6 +1,7 @@
 const db = require('../db');
 const audit = require('./audit');
 const sms = require('./sms');
+const email = require('./email');
 const config = require('../config');
 const clock = require('../utils/clock');
 const { decrypt } = require('../utils/crypto');
@@ -18,17 +19,24 @@ const addHours = (date, hours) => new Date(date.getTime() + hours * HOUR);
 // With checkIn, the text also offers a one-tap link and the reply-OK option.
 async function alertOwner(owner, body, { checkIn = false } = {}) {
   const phone = decrypt(owner.phone_enc);
-  if (!phone) return;
   const ownerId = owner.user_id || owner.id;
-  try {
-    let text = body;
-    if (checkIn) {
-      const link = await require('./checkins').createLink(ownerId);
-      text += ` If you are fine, reply OK or tap ${link}`;
+  let link = null;
+  if (checkIn) link = await require('./checkins').createLink(ownerId).catch(() => null);
+  if (phone) {
+    try {
+      await sms.send(phone, link ? `${body} If you are fine, reply OK or tap ${link}` : body);
+    } catch (err) {
+      console.error(`Failed to text user ${ownerId}:`, err.message);
     }
-    await sms.send(phone, text);
-  } catch (err) {
-    console.error(`Failed to alert user ${ownerId}:`, err.message);
+  }
+  // Email is a second route in case the phone number has changed.
+  if (owner.email && email.isLive()) {
+    try {
+      await email.send({ to: owner.email, subject: 'Legacy Planner: action may be needed',
+        text: `${body.replace(/^Legacy Planner: /, '')}${link ? `\n\nIf you are fine, open this link to check in: ${link}` : ''}` });
+    } catch (err) {
+      console.error(`Failed to email user ${ownerId}:`, err.message);
+    }
   }
 }
 
@@ -117,7 +125,7 @@ async function cancelInactivityRuns(user, reason, ip) {
 // the caller has already checked that the confirmer may act for this owner.
 async function confirmRun(activationId, confirmer, kind, ip) {
   const { rows } = await db.query(
-    'SELECT a.*, u.dispatch_delay_hours, u.phone_enc FROM activations a JOIN users u ON u.id = a.user_id WHERE a.id = $1',
+    'SELECT a.*, u.dispatch_delay_hours, u.phone_enc, u.email FROM activations a JOIN users u ON u.id = a.user_id WHERE a.id = $1',
     [activationId]
   );
   const activation = rows[0];
@@ -208,7 +216,7 @@ async function cancelRunsForActiveUsers(now) {
 
 async function escalateExpiredCheckins(now) {
   const { rows } = await db.query(
-    `SELECT a.*, u.require_admin_confirmation, u.require_trustee_confirmation, u.dispatch_delay_hours, u.phone_enc
+    `SELECT a.*, u.require_admin_confirmation, u.require_trustee_confirmation, u.dispatch_delay_hours, u.phone_enc, u.email
        FROM activations a JOIN users u ON u.id = a.user_id
       WHERE a.status = 'checkin_pending' AND a.check_in_deadline <= $1`,
     [now]
@@ -242,9 +250,12 @@ const renderBody = (bodyEnc, nameEnc) => {
   return decrypt(bodyEnc).replace(/\{\{\s*name\s*\}\}/gi, name);
 };
 
-async function attemptSend(delivery, to, body, now) {
+// `message` is { channel, to, subject, text }.
+async function attemptSend(delivery, message, now) {
   try {
-    const { id, status } = await sms.send(to, body);
+    const { id, status } = message.channel === 'email'
+      ? await email.send({ to: message.to, subject: message.subject, text: message.text })
+      : await sms.send(message.to, message.text);
     await db.query(
       `UPDATE deliveries SET status = 'sent', provider_id = $2, provider_status = $3, error = NULL,
               last_attempt_at = $4, next_attempt_at = NULL, updated_at = now() WHERE id = $1`,
@@ -261,49 +272,76 @@ async function attemptSend(delivery, to, body, now) {
   }
 }
 
+// Which channels a (message, contact) pair goes out on. If the chosen channel
+// isn't available for this contact, the other one is used instead.
+function channelsFor(templateChannel, contact) {
+  const has = { sms: Boolean(contact.phone_enc), email: Boolean(contact.email_enc) };
+  if (templateChannel === 'both') return ['sms', 'email'].filter((c) => has[c]);
+  const other = templateChannel === 'sms' ? 'email' : 'sms';
+  if (has[templateChannel]) return [templateChannel];
+  return has[other] ? [other] : [];
+}
+
+function composeMessage(channel, m, ownerName) {
+  const text = renderBody(m.body_enc, m.name_enc);
+  if (channel === 'email') {
+    return { channel, to: decrypt(m.email_enc), text,
+      subject: decrypt(m.subject_enc) || `A message from ${ownerName}` };
+  }
+  return { channel, to: decrypt(m.phone_enc), text };
+}
+
 // Sends whatever this run still owes: first tries, due retries, and recovery
-// after a crash. Each (message, contact) row is claimed before sending, so two
-// servers or two passes can never send the same text twice.
+// after a crash. Each (message, contact, channel) row is claimed before
+// sending, so two servers or two passes can never send the same thing twice.
 async function deliver(activation, now) {
-  const { rows: pending } = await db.query(
-    `SELECT t.id AS template_id, t.body_enc, c.id AS contact_id, c.name_enc, c.phone_enc
+  const { rows: [owner] } = await db.query('SELECT name FROM users WHERE id = $1', [activation.user_id]);
+  const { rows: pairs } = await db.query(
+    `SELECT t.id AS template_id, t.body_enc, t.channel AS template_channel, t.subject_enc,
+            c.id AS contact_id, c.name_enc, c.phone_enc, c.email_enc
        FROM message_templates t
        JOIN template_recipients tr ON tr.template_id = t.id
        JOIN contacts c ON c.id = tr.contact_id
-      WHERE t.user_id = $1
-        AND NOT EXISTS (SELECT 1 FROM deliveries d WHERE d.activation_id = $2
-                          AND d.template_id = t.id AND d.contact_id = c.id)`,
-    [activation.user_id, activation.id]
+      WHERE t.user_id = $1`,
+    [activation.user_id]
   );
-  for (const m of pending) {
-    const { rows: [delivery] } = await db.query(
-      `INSERT INTO deliveries (activation_id, template_id, contact_id, status, attempts, last_attempt_at)
-       VALUES ($1, $2, $3, 'sending', 1, $4) ON CONFLICT DO NOTHING RETURNING id, attempts`,
-      [activation.id, m.template_id, m.contact_id, now]
-    );
-    if (delivery) await attemptSend(delivery, decrypt(m.phone_enc), renderBody(m.body_enc, m.name_enc), now);
+  const { rows: existing } = await db.query(
+    'SELECT template_id, contact_id, channel FROM deliveries WHERE activation_id = $1', [activation.id]
+  );
+  const already = new Set(existing.map((d) => `${d.template_id}:${d.contact_id}:${d.channel}`));
+  for (const m of pairs) {
+    for (const channel of channelsFor(m.template_channel, m)) {
+      if (already.has(`${m.template_id}:${m.contact_id}:${channel}`)) continue;
+      const { rows: [delivery] } = await db.query(
+        `INSERT INTO deliveries (activation_id, template_id, contact_id, channel, status, attempts, last_attempt_at)
+         VALUES ($1, $2, $3, $4, 'sending', 1, $5) ON CONFLICT DO NOTHING RETURNING id, attempts`,
+        [activation.id, m.template_id, m.contact_id, channel, now]
+      );
+      if (delivery) await attemptSend(delivery, composeMessage(channel, m, owner.name), now);
+    }
   }
 
   const { rows: retries } = await db.query(
     `UPDATE deliveries SET status = 'sending', attempts = attempts + 1, last_attempt_at = $2, updated_at = now()
       WHERE activation_id = $1 AND status = 'retrying' AND next_attempt_at <= $2
-      RETURNING id, attempts, template_id, contact_id`,
+      RETURNING id, attempts, template_id, contact_id, channel`,
     [activation.id, now]
   );
   for (const delivery of retries) {
     const { rows: [m] } = await db.query(
-      `SELECT t.body_enc, c.name_enc, c.phone_enc FROM message_templates t, contacts c
+      `SELECT t.body_enc, t.subject_enc, c.name_enc, c.phone_enc, c.email_enc FROM message_templates t, contacts c
         WHERE t.id = $1 AND c.id = $2`,
       [delivery.template_id, delivery.contact_id]
     );
-    if (!m) {
+    const message = m && composeMessage(delivery.channel, m, owner.name);
+    if (!message || !message.to) {
       await db.query(
-        "UPDATE deliveries SET status = 'failed', error = 'Message or contact was deleted', updated_at = now() WHERE id = $1",
+        "UPDATE deliveries SET status = 'failed', error = 'Message or contact was deleted or changed', updated_at = now() WHERE id = $1",
         [delivery.id]
       );
       continue;
     }
-    await attemptSend(delivery, decrypt(m.phone_enc), renderBody(m.body_enc, m.name_enc), now);
+    await attemptSend(delivery, message, now);
   }
 
   await db.query(

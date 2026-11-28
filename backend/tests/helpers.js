@@ -3,6 +3,7 @@ const db = require('../src/db');
 const { createApp } = require('../src/app');
 const clock = require('../src/utils/clock');
 const sms = require('../src/services/sms');
+const email = require('../src/services/email');
 
 const app = createApp();
 let counter = 0;
@@ -11,6 +12,7 @@ async function resetDb() {
   await db.migrate();
   await db.query('TRUNCATE users, audit_logs RESTART IDENTITY CASCADE');
   sms.sentInMockMode.length = 0;
+  email.sentInMockMode.length = 0;
   clock.set(null);
 }
 
@@ -40,4 +42,4 @@ async function readyUser(settings = {}) {
   return { user, client, contact };
 }
 
-module.exports = { app, db, clock, sms, resetDb, registerUser, api, readyUser };
+module.exports = { app, db, clock, sms, email, resetDb, registerUser, api, readyUser };

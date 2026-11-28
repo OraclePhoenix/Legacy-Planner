@@ -4,6 +4,7 @@ const db = require('../db');
 const config = require('../config');
 const audit = require('./audit');
 const sms = require('./sms');
+const mailer = require('./email');
 const clock = require('../utils/clock');
 const { decrypt } = require('../utils/crypto');
 const HttpError = require('../utils/httpError');
@@ -26,9 +27,11 @@ async function requestReset(email, ip) {
     'SELECT count(*)::int AS n FROM password_resets WHERE user_id = $1 AND created_at > $2',
     [user.id, new Date(now.getTime() - 60 * MINUTE)]
   );
-  if (!phone || n >= MAX_CODES_PER_HOUR) {
+  // Email only counts as a route when real email is set up, so codes never end up in mock logs.
+  const byEmail = mailer.isLive();
+  if ((!phone && !byEmail) || n >= MAX_CODES_PER_HOUR) {
     await audit.record({ userId: user.id, action: 'user.password_reset_refused',
-      details: { reason: phone ? 'too_many_requests' : 'no_phone' }, ip });
+      details: { reason: n >= MAX_CODES_PER_HOUR ? 'too_many_requests' : 'no_phone' }, ip });
     return;
   }
   const code = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
@@ -39,10 +42,16 @@ async function requestReset(email, ip) {
     [user.id, hashCode(user.id, code), new Date(now.getTime() + CODE_MINUTES * MINUTE), now]
   );
   await audit.record({ userId: user.id, action: 'user.password_reset_requested', ip });
-  // Not awaited, so the response takes the same time whether or not a text goes out.
-  sms.send(phone, `Legacy Planner: your password reset code is ${code}. It expires in ${CODE_MINUTES} minutes. `
-    + 'If you did not ask for this, you can ignore it.')
-    .catch((err) => console.error(`Failed to text reset code to user ${user.id}:`, err.message));
+  const text = `Legacy Planner: your password reset code is ${code}. It expires in ${CODE_MINUTES} minutes. `
+    + 'If you did not ask for this, you can ignore it.';
+  // Not awaited, so the response takes the same time whether or not anything goes out.
+  if (phone) {
+    sms.send(phone, text).catch((err) => console.error(`Failed to text reset code to user ${user.id}:`, err.message));
+  }
+  if (byEmail) {
+    mailer.send({ to: user.email, subject: 'Your Legacy Planner reset code', text })
+      .catch((err) => console.error(`Failed to email reset code to user ${user.id}:`, err.message));
+  }
 }
 
 async function resetPassword(email, code, password, ip) {

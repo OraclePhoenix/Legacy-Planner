@@ -137,7 +137,7 @@ export default function SendPage() {
           <ul className="plain review">
             {details.rows.map((d) => (
               <li key={d.id}>
-                <strong>{d.contactName || 'Deleted contact'}</strong> <span className="muted">{d.templateName}</span>{' '}
+                <strong>{d.contactName || 'Deleted contact'}</strong> <span className="muted">{d.templateName} by {d.channel === 'email' ? 'email' : 'text'}</span>{' '}
                 <StatusBadge status={d.status} />
                 <br />
                 <span className="muted">
@@ -160,7 +160,7 @@ export default function SendPage() {
       <Modal open={step === 1} title="Step 1 of 2: check who gets what" onClose={close}>
         <ul className="plain review">
           {plan.map(({ t, c }) => (
-            <li key={`${t.id}-${c.id}`}><strong>{c.name}</strong> <span className="muted">{c.phone}</span><br />“{t.body.replace(/\{\{\s*name\s*\}\}/gi, c.name)}”</li>
+            <li key={`${t.id}-${c.id}`}><strong>{c.name}</strong> <span className="muted">{[c.phone, c.email].filter(Boolean).join(' · ')}</span><br />“{t.body.replace(/\{\{\s*name\s*\}\}/gi, c.name)}”</li>
           ))}
         </ul>
         <div className="actions">

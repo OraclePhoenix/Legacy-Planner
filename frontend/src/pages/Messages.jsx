@@ -3,7 +3,9 @@ import { api } from '../api/client.js';
 import { useApi } from '../hooks.js';
 import { Alert, Field, Modal } from '../components/ui.jsx';
 
-const EMPTY = { name: '', body: '', contactIds: [] };
+const EMPTY = { name: '', body: '', channel: 'sms', subject: '', contactIds: [] };
+const CHANNELS = { sms: 'Text message', email: 'Email', both: 'Text and email' };
+const SMS_MAX = 1600;
 
 export default function Messages() {
   const templates = useApi('/templates');
@@ -26,7 +28,7 @@ export default function Messages() {
   };
 
   const byId = Object.fromEntries((contacts.data?.contacts || []).map((c) => [c.id, c]));
-  const open = (t) => { setEditing(t || 'new'); setForm(t ? { name: t.name, body: t.body, contactIds: t.contactIds } : EMPTY); setError(''); };
+  const open = (t) => { setEditing(t || 'new'); setForm(t ? { name: t.name, body: t.body, channel: t.channel, subject: t.subject || '', contactIds: t.contactIds } : EMPTY); setError(''); };
   const toggleRecipient = (id) => setForm({
     ...form, contactIds: form.contactIds.includes(id) ? form.contactIds.filter((x) => x !== id) : [...form.contactIds, id],
   });
@@ -34,8 +36,9 @@ export default function Messages() {
   const save = async (e) => {
     e.preventDefault();
     try {
-      if (editing === 'new') await api('/templates', { method: 'POST', body: form });
-      else await api(`/templates/${editing.id}`, { method: 'PATCH', body: form });
+      const body = { ...form, subject: form.subject || null };
+      if (editing === 'new') await api('/templates', { method: 'POST', body });
+      else await api(`/templates/${editing.id}`, { method: 'PATCH', body });
       setEditing(null);
       templates.reload();
     } catch (err) {
@@ -69,6 +72,7 @@ export default function Messages() {
               <button className="btn-link danger" onClick={() => remove(t)}>Delete</button>
             </div>
           </div>
+          <p className="muted">{CHANNELS[t.channel]}{t.subject ? ` · Subject: ${t.subject}` : ''}</p>
           <p className="message-body">{t.body}</p>
           <p className="muted">To: {t.contactIds.map((id) => byId[id]?.name).filter(Boolean).join(', ') || 'nobody yet'}</p>
         </section>
@@ -79,14 +83,24 @@ export default function Messages() {
         <form onSubmit={save}>
           <Alert>{error}</Alert>
           <Field label="Label (only you see this)" id="tname"><input id="tname" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required /></Field>
-          <Field label="Message" id="tbody" hint={`${form.body.length}/1600 characters`}>
-            <textarea id="tbody" rows={6} maxLength={1600} value={form.body} onChange={(e) => setForm({ ...form, body: e.target.value })} required aria-describedby="tbody-hint" />
+          <Field label="Send as" id="tchan" hint="If a recipient has no number (or no email), the other one is used.">
+            <select id="tchan" value={form.channel} onChange={(e) => setForm({ ...form, channel: e.target.value })} aria-describedby="tchan-hint">
+              {Object.entries(CHANNELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+            </select>
+          </Field>
+          {form.channel !== 'sms' && (
+            <Field label="Email subject (optional)" id="tsubj">
+              <input id="tsubj" maxLength={200} value={form.subject} onChange={(e) => setForm({ ...form, subject: e.target.value })} />
+            </Field>
+          )}
+          <Field label="Message" id="tbody" hint={form.channel === 'email' ? `${form.body.length}/10000 characters` : `${form.body.length}/${SMS_MAX} characters (the limit for texts)`}>
+            <textarea id="tbody" rows={6} maxLength={form.channel === 'email' ? 10000 : SMS_MAX} value={form.body} onChange={(e) => setForm({ ...form, body: e.target.value })} required aria-describedby="tbody-hint" />
           </Field>
           <fieldset>
             <legend>Recipients</legend>
             {contacts.data?.contacts.map((c) => (
               <label key={c.id} className="check">
-                <input type="checkbox" checked={form.contactIds.includes(c.id)} onChange={() => toggleRecipient(c.id)} /> {c.name} <span className="muted">{c.phone}</span>
+                <input type="checkbox" checked={form.contactIds.includes(c.id)} onChange={() => toggleRecipient(c.id)} /> {c.name} <span className="muted">{[c.phone, c.email].filter(Boolean).join(' · ')}</span>
               </label>
             ))}
             {contacts.data?.contacts.length === 0 && <p className="muted">Add contacts first.</p>}
