@@ -8,6 +8,7 @@ const validate = require('../middleware/validate');
 const { signToken } = require('../middleware/auth');
 const audit = require('../services/audit');
 const activations = require('../services/activations');
+const passwordReset = require('../services/passwordReset');
 const { serializeUser } = require('./serializers');
 const clock = require('../utils/clock');
 const HttpError = require('../utils/httpError');
@@ -54,6 +55,32 @@ router.post('/login',
       const cancelled = await activations.cancelInactivityRuns(user, 'user_signed_in', req.ip);
       await audit.record({ userId: user.id, actorId: user.id, action: 'user.login', ip: req.ip });
       res.json({ token: signToken(user), user: serializeUser(user), cancelledInactivityRuns: cancelled });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+router.post('/forgot-password',
+  body('email').isEmail().normalizeEmail(),
+  validate,
+  async (req, res, next) => {
+    try {
+      await passwordReset.requestReset(req.body.email, req.ip);
+      res.json({ ok: true });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+router.post('/reset-password',
+  body('email').isEmail().normalizeEmail(),
+  body('code').isString().matches(/^\s*\d{6}\s*$/).withMessage('Enter the 6-digit code'),
+  passwordRule,
+  validate,
+  async (req, res, next) => {
+    try {
+      await passwordReset.resetPassword(req.body.email, req.body.code, req.body.password, req.ip);
+      res.json({ ok: true });
     } catch (err) {
       next(err);
     }
