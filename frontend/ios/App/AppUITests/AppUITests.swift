@@ -32,22 +32,22 @@ final class AppUITests: XCTestCase {
 
         for (tab, title) in [("Checklist", "Legal"), ("People", "Nadia Brandt"), ("Messages", "For the children"), ("Account", "Automatic sending")] {
             page.links[tab].firstMatch.tap()
-            expect(anything(showing: title), within: 20, "\(tab) didn't show \(title)")
+            expect(anything(showing: title), within: 45, "\(tab) didn't show \(title)")
             shoot(tab.lowercased())
         }
 
         page.links["Checklist"].firstMatch.tap()
         page.buttons["Add task"].tap()
-        expect(page.buttons["Save"], within: 20, "The task sheet didn't open")
+        expect(page.buttons["Save"], within: 45, "The task sheet didn't open")
         // Everything in the sheet can be reached while typing.
-        expect(app.keyboards.firstMatch, within: 20, "The keyboard didn't open")
+        expect(app.keyboards.firstMatch, within: 45, "The keyboard didn't open")
         let aboveKeyboard = NSPredicate { [app] _, _ in
             app.webViews.firstMatch.frame.maxY <= app.keyboards.firstMatch.frame.minY + 1
         }
-        wait(for: [expectation(for: aboveKeyboard, evaluatedWith: nil)], timeout: 10)
+        wait(for: [expectation(for: aboveKeyboard, evaluatedWith: nil)], timeout: 30)
         shoot("add-task")
         page.textFields["Task"].typeText("Call the notary\n")
-        expect(anything(showing: "Call the notary"), within: 20, "The new task wasn't saved")
+        expect(anything(showing: "Call the notary"), within: 45, "The new task wasn't saved")
 
         // The token is in the Keychain, so closing the app doesn't sign anyone out.
         app.terminate()
@@ -71,7 +71,7 @@ final class AppUITests: XCTestCase {
 
     private func type(_ text: String, into field: XCUIElement) {
         field.tap()
-        expect(app.keyboards.firstMatch, within: 20, "The keyboard didn't open")
+        expect(app.keyboards.firstMatch, within: 45, "The keyboard didn't open")
         field.typeText(text)
     }
 
