@@ -165,7 +165,7 @@ form > .alert { margin-bottom: var(--space-4); }
 @keyframes arrive { from { opacity: 0; translate: 0 -.5rem; } }
 
 /* ---- Sheets: from the bottom, or centered on wide screens ------------------ */
-.sheet { width: 100%; max-width: none; max-height: 92dvh; margin: auto 0 0; padding: var(--space-5) max(var(--space-4), env(safe-area-inset-right)) max(var(--space-5), env(safe-area-inset-bottom)) max(var(--space-4), env(safe-area-inset-left)); border: 0; border-radius: var(--radius-card) var(--radius-card) 0 0; background: var(--surface); color: var(--text); overscroll-behavior: contain; }
+.sheet { width: 100%; max-width: none; max-height: min(92dvh, 100dvh - env(safe-area-inset-top) - var(--space-2)); margin: auto 0 0; padding: var(--space-5) max(var(--space-4), env(safe-area-inset-right)) max(var(--space-5), env(safe-area-inset-bottom)) max(var(--space-4), env(safe-area-inset-left)); border: 0; border-radius: var(--radius-card) var(--radius-card) 0 0; background: var(--surface); color: var(--text); overscroll-behavior: contain; }
 .sheet[open] { animation: rise var(--motion-quick) ease-out; }
 .sheet::backdrop { background: var(--scrim); }
 .sheet > h2 { margin-bottom: var(--space-4); }

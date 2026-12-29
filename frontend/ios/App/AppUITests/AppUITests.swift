@@ -9,6 +9,7 @@ import XCTest
 final class AppUITests: XCTestCase {
     private let env = ProcessInfo.processInfo.environment
     private let app = XCUIApplication()
+    private var lastShot = Data()
 
     override func setUp() {
         continueAfterFailure = false
@@ -41,6 +42,9 @@ final class AppUITests: XCTestCase {
         expect(page.buttons["Save"], within: 45, "The task sheet didn't open")
         // Everything in the sheet can be reached while typing.
         expect(app.keyboards.firstMatch, within: 45, "The keyboard didn't open")
+        // iOS sometimes shows a typing tip in place of the keys.
+        let tip = app.buttons["Continue"].firstMatch
+        if tip.waitForExistence(timeout: 3) { tip.tap() }
         let aboveKeyboard = NSPredicate { [app] _, _ in
             app.webViews.firstMatch.frame.maxY <= app.keyboards.firstMatch.frame.minY + 1
         }
@@ -63,6 +67,7 @@ final class AppUITests: XCTestCase {
     /// Waits for something to appear. If it doesn't, says what was on screen instead.
     private func expect(_ element: XCUIElement, within timeout: TimeInterval, _ message: String) {
         guard !element.waitForExistence(timeout: timeout) else { return }
+        lastShot = Data() // Whatever is showing now is the picture we want.
         shoot("failure")
         let page = app.webViews.firstMatch
         let seen = [page.staticTexts, page.buttons].flatMap { $0.allElementsBoundByIndex.map(\.label) }.joined(separator: " | ")
@@ -83,9 +88,15 @@ final class AppUITests: XCTestCase {
     }
 
     private func shoot(_ name: String) {
-        // Let sheets and page changes settle.
-        Thread.sleep(forTimeInterval: 1)
-        let shot = XCUIScreen.main.screenshot()
+        // Let sheets and page changes settle. A slow Mac can redraw well after the page has changed.
+        var shot: XCUIScreenshot
+        let deadline = Date(timeIntervalSinceNow: 30)
+        repeat {
+            Thread.sleep(forTimeInterval: 1)
+            shot = XCUIScreen.main.screenshot()
+        } while shot.pngRepresentation == lastShot && Date() < deadline
+        XCTAssertNotEqual(shot.pngRepresentation, lastShot, "The screen didn't change for \(name)")
+        lastShot = shot.pngRepresentation
         let attachment = XCTAttachment(screenshot: shot)
         attachment.name = name
         attachment.lifetime = .keepAlways
