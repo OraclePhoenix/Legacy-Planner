@@ -120,13 +120,15 @@ jobs:
             const phones = Object.values(devices).flat().filter((d) => /^iPhone \d+( Pro)?$/.test(d.name));
             console.log(phones.at(-1).udid);')
           xcrun simctl bootstatus "$phone" -b
+          # No first-time typing tip over the keys.
+          xcrun simctl spawn "$phone" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true
           # Signed for this Mac only: iOS keeps unsigned apps out of the Keychain.
           xcodebuild test -project ios/App/App.xcodeproj -scheme App -destination "id=$phone" \
             -resultBundlePath "$RUNNER_TEMP/ios.xcresult" CODE_SIGN_IDENTITY=- | tee "$RUNNER_TEMP/xcodebuild.log" | grep -E "error:|warning: .*App/App|Test Case|Test Suite|\*\*"
       - name: Server log
         if: failure()
         working-directory: .
-        run: tail -50 "$RUNNER_TEMP/api.log"; tail -80 "$RUNNER_TEMP/xcodebuild.log"
+        run: tail -50 "$RUNNER_TEMP/api.log"; grep -vE "Checking|Capturing|Find |Waiting|Get number" "$RUNNER_TEMP/xcodebuild.log" | tail -150
       - uses: actions/upload-artifact@v4
         if: always()
         with:

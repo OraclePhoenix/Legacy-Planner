@@ -43,15 +43,17 @@ final class AppUITests: XCTestCase {
         // Everything in the sheet can be reached while typing.
         page.textFields["Task"].tap()
         expect(app.keyboards.firstMatch, within: 45, "The keyboard didn't open")
-        // iOS sometimes shows a typing tip in place of the keys.
-        let tip = app.buttons["Continue"].firstMatch
-        if tip.waitForExistence(timeout: 3) { tip.tap() }
+        expect(app.keyboards.keys.firstMatch, within: 45, "The keyboard has no keys")
         let aboveKeyboard = NSPredicate { [app] _, _ in
             app.webViews.firstMatch.frame.maxY <= app.keyboards.firstMatch.frame.minY + 1
         }
         wait(for: [expectation(for: aboveKeyboard, evaluatedWith: nil)], timeout: 30)
         shoot("add-task")
-        page.textFields["Task"].typeText("Call the notary\n")
+        let task = page.textFields["Task"]
+        task.typeText("Call the notary")
+        let typed = expectation(for: NSPredicate(format: "value == %@", "Call the notary"), evaluatedWith: task)
+        XCTAssertEqual(XCTWaiter().wait(for: [typed], timeout: 45), .completed, "The task field says \(String(describing: task.value))")
+        task.typeText("\n")
         expect(anything(showing: "Call the notary"), within: 45, "The new task wasn't saved")
 
         // The token is in the Keychain, so closing the app doesn't sign anyone out.
