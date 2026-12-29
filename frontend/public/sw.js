@@ -1,7 +1,7 @@
 // Makes Legacy Planner installable and lets the app open without a signal.
 // Only the app's own files are cached. API responses (your contacts, messages
 // and notes) are never stored on the device by this worker.
-const CACHE = 'lp-shell-v1';
+const CACHE = 'lp-shell-v2';
 const SHELL = ['/', '/manifest.webmanifest', '/icon-192.png'];
 
 self.addEventListener('install', (event) => {

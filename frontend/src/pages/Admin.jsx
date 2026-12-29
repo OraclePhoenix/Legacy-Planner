@@ -1,57 +1,46 @@
 import { useState } from 'react';
 import { api } from '../api/client.js';
-import { useApi, formatDateTime } from '../hooks.js';
-import { Alert, StatusBadge } from '../components/ui.jsx';
+import { useAction, useFeedback } from '../components/feedback.jsx';
+import { Button, Card, Loaded, PageHead, Row, Rows, SelectField, Status } from '../components/ui.jsx';
+import { formatDateTime, useApi } from '../hooks.js';
+import { optionsFrom, t } from '../words.jsx';
 
 export default function Admin() {
   const [status, setStatus] = useState('awaiting_admin');
-  const { data, reload } = useApi(`/admin/activations${status ? `?status=${status}` : ''}`);
-  const [error, setError] = useState('');
+  const runs = useApi(`/admin/activations${status === 'all' ? '' : `?status=${status}`}`);
+  const { confirm } = useFeedback();
+  const [run, busy] = useAction();
 
   const act = async (a, action) => {
-    const verb = action === 'confirm' ? 'confirm sending for' : 'reject the run for';
-    if (!window.confirm(`Really ${verb} ${a.userName}?`)) return;
-    try {
-      await api(`/admin/activations/${a.id}/${action}`, { method: 'POST' });
-      setError('');
-      reload();
-    } catch (err) {
-      setError(err.message);
-    }
+    const ask = action === 'confirm' ? 'confirmAsk' : 'rejectAsk';
+    const done = action === 'confirm' ? 'confirmed' : 'rejected';
+    if (!(await confirm({ text: t(`admin.${ask}`, { name: a.userName }), action: t(`admin.${action}`) }))) return;
+    await run(() => api(`/admin/activations/${a.id}/${action}`, { method: 'POST' }), t(`admin.${done}`, { name: a.userName }));
+    runs.reload();
   };
 
   return (
     <>
-      <h1>Admin: notification runs</h1>
-      <Alert>{error}</Alert>
-      <label htmlFor="astatus">Show </label>
-      <select id="astatus" value={status} onChange={(e) => setStatus(e.target.value)}>
-        <option value="awaiting_admin">Waiting for confirmation</option>
-        <option value="awaiting_trustee">Waiting for an emergency contact</option>
-        <option value="checkin_pending">Check-in pending</option>
-        <option value="scheduled">Scheduled</option>
-        <option value="">All</option>
-      </select>
-      <div className="card">
-        <table>
-          <thead><tr><th>User</th><th>Started</th><th>Status</th><th>Sends at</th><th><span className="sr-only">Actions</span></th></tr></thead>
-          <tbody>
-            {data?.activations.map((a) => (
-              <tr key={a.id}>
-                <td>{a.userName}<br /><span className="muted">{a.userEmail}</span></td>
-                <td>{formatDateTime(a.createdAt)}</td>
-                <td><StatusBadge status={a.status} /></td>
-                <td>{formatDateTime(a.dispatchAt)}</td>
-                <td className="right">
-                  {a.status === 'awaiting_admin' && <button className="btn btn-danger" onClick={() => act(a, 'confirm')}>Confirm</button>}
-                  {['awaiting_admin', 'checkin_pending', 'scheduled'].includes(a.status) && <button className="btn" onClick={() => act(a, 'reject')}>Reject</button>}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {data?.activations.length === 0 && <p className="muted">Nothing here.</p>}
-      </div>
+      <PageHead title={t('screens.admin')} intro={t('admin.intro')} />
+      <Card>
+        <SelectField label={t('admin.show')} options={optionsFrom('admin.filters')} value={status} onChange={setStatus} />
+        <Loaded query={runs} isEmpty={(d) => d.activations.length === 0} empty={t('admin.empty')}>
+          {({ activations }) => (
+            <Rows>
+              {activations.map((a) => (
+                <Row key={a.id} title={a.userName} after={<Status value={a.status} words="send.status" />}
+                  detail={[a.userEmail, t('admin.started', { date: formatDateTime(a.createdAt) }), a.dispatchAt && t('admin.sendsAt', { date: formatDateTime(a.dispatchAt) })].filter(Boolean).join(' · ')}
+                  note={['awaiting_admin', 'checkin_pending', 'scheduled'].includes(a.status) && (
+                    <span className="actions">
+                      <Button disabled={busy} onClick={() => act(a, 'reject')}>{t('admin.reject')}</Button>
+                      {a.status === 'awaiting_admin' && <Button look="danger" disabled={busy} onClick={() => act(a, 'confirm')}>{t('admin.confirm')}</Button>}
+                    </span>
+                  )} />
+              ))}
+            </Rows>
+          )}
+        </Loaded>
+      </Card>
     </>
   );
 }

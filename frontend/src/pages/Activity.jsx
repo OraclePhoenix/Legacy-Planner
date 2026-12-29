@@ -1,37 +1,53 @@
 import { useState } from 'react';
-import { useApi, formatDateTime } from '../hooks.js';
+import { useAuth } from '../auth.jsx';
+import { Button, Card, Loaded, PageHead, Row, Rows } from '../components/ui.jsx';
+import { formatDateTime, useApi } from '../hooks.js';
+import { t, tOr } from '../words.jsx';
 
 const LIMIT = 25;
+const plain = (value) => [value].flat().join(', ').replace(/_/g, ' ');
+
+// What else the server recorded, minus ids that mean nothing to a reader.
+function detailsOf({ details }) {
+  return Object.entries(details || {})
+    .filter(([key, value]) => !/id$/i.test(key) && value !== null && (typeof value !== 'object' || Array.isArray(value)))
+    .map(([key, value]) => (key === 'reason' ? tOr('send.reason', value, plain(value)) : `${plain(key)}: ${plain(value)}`))
+    .join(' · ');
+}
 
 export default function Activity() {
+  const { user } = useAuth();
   const [page, setPage] = useState(1);
-  const { data } = useApi(`/audit?page=${page}&limit=${LIMIT}`);
-  const pages = data ? Math.max(1, Math.ceil(data.total / LIMIT)) : 1;
+  const log = useApi(`/audit?page=${page}&limit=${LIMIT}`);
+  const who = (e) => (e.actor_id === user.id ? t('activity.you') : e.actor_name || t('activity.system'));
 
   return (
     <>
-      <h1>Activity log</h1>
-      <p className="muted">Every sign-in, setting change and notification step is recorded here and cannot be edited.</p>
-      <div className="card">
-        <table>
-          <thead><tr><th>When</th><th>Event</th><th>By</th><th>Details</th></tr></thead>
-          <tbody>
-            {data?.entries.map((e) => (
-              <tr key={e.id}>
-                <td>{formatDateTime(e.created_at)}</td>
-                <td>{e.action}</td>
-                <td>{e.actor_name || 'System'}</td>
-                <td><code>{Object.keys(e.details).length ? JSON.stringify(e.details) : ''}</code></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        <nav className="actions" aria-label="Pagination">
-          <button className="btn" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</button>
-          <span>Page {page} of {pages}</span>
-          <button className="btn" disabled={page >= pages} onClick={() => setPage(page + 1)}>Next</button>
-        </nav>
-      </div>
+      <PageHead title={t('screens.activity')} intro={t('activity.intro')} />
+      <Card>
+        <Loaded query={log} isEmpty={(d) => d.total === 0} empty={t('activity.empty')}>
+          {({ entries, total }) => {
+            const pages = Math.max(1, Math.ceil(total / LIMIT));
+            return (
+              <>
+                <Rows>
+                  {entries.map((e) => (
+                    <Row key={e.id} title={tOr('activity.events', e.action, e.action)} detail={`${formatDateTime(e.created_at)} · ${who(e)}`}
+                      note={detailsOf(e)} />
+                  ))}
+                </Rows>
+                {pages > 1 && (
+                  <nav className="actions" aria-label={t('activity.pages')}>
+                    <span className="muted">{t('activity.page', { page, pages })}</span>
+                    <Button disabled={page <= 1} onClick={() => setPage(page - 1)}>{t('activity.previous')}</Button>
+                    <Button disabled={page >= pages} onClick={() => setPage(page + 1)}>{t('activity.next')}</Button>
+                  </nav>
+                )}
+              </>
+            );
+          }}
+        </Loaded>
+      </Card>
     </>
   );
 }

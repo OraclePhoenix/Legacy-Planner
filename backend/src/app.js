@@ -12,10 +12,11 @@ function createApp() {
   const app = express();
   app.set('trust proxy', 1);
   app.use(helmet());
-  app.use(cors({ origin: config.frontendUrl }));
+  // The iOS app's pages load from inside the app, not from FRONTEND_URL. No website can use this origin.
+  app.use(cors({ origin: [config.frontendUrl, 'capacitor://localhost'] }));
   app.use(express.json({ limit: '100kb' }));
   if (config.env !== 'test') app.use(morgan('combined'));
-  app.use('/api', rateLimit({ windowMs: 15 * 60 * 1000, limit: 300, standardHeaders: true, legacyHeaders: false }));
+  app.use('/api', rateLimit({ windowMs: 15 * 60 * 1000, limit: config.apiRateLimit, standardHeaders: true, legacyHeaders: false }));
 
   app.get('/api/health', async (req, res) => {
     await db.query('SELECT 1');

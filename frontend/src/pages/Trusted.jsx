@@ -1,74 +1,94 @@
 import { useState } from 'react';
 import { api } from '../api/client.js';
-import { useApi, formatDateTime } from '../hooks.js';
-import { Alert, Field, Modal, StatusBadge } from '../components/ui.jsx';
-import { EntryList } from './Vault.jsx';
-
-const ACTIONS = {
-  report: { title: 'Report that something has happened', button: 'Report', path: (p) => `/trustees/people/${p.id}/report` },
-  confirm: { title: 'Confirm sending their messages', button: 'Confirm', path: (p) => `/trustees/people/${p.id}/activations/${p.currentRun.id}/confirm` },
-  withdraw: { title: 'Withdraw your report', button: 'Withdraw', path: (p) => `/trustees/people/${p.id}/activations/${p.currentRun.id}/withdraw` },
-};
+import { useAction, useFeedback } from '../components/feedback.jsx';
+import { Alert, Button, Card, CheckField, FormBody, FormSheet, Loaded, Modal, PageHead, PasswordField, Status, SwitchField, TextField } from '../components/ui.jsx';
+import { formatDateTime, useApi, useForm } from '../hooks.js';
+import { T, t } from '../words.jsx';
+import { NoteGroups } from './Vault.jsx';
 
 function MyContacts() {
-  const { data, reload } = useApi('/trustees');
-  const [email, setEmail] = useState('');
-  const [canConfirm, setCanConfirm] = useState(false);
-  const [error, setError] = useState('');
+  const trusted = useApi('/trustees');
+  const { notify, confirm } = useFeedback();
+  const [run] = useAction();
+  const [form, bind, setForm] = useForm({ email: '', canConfirm: false });
 
-  const add = async (e) => {
-    e.preventDefault();
-    try {
-      await api('/trustees', { method: 'POST', body: { email, canReport: true, canConfirm } });
-      setEmail('');
-      setCanConfirm(false);
-      setError('');
-      reload();
-    } catch (err) {
-      setError(err.message);
-    }
+  const add = async () => {
+    await api('/trustees', { method: 'POST', body: { ...form, canReport: true } });
+    setForm({ email: '', canConfirm: false });
+    trusted.reload();
+    notify(t('trusted.added'));
   };
-
-  const update = async (t, changes) => {
-    await api(`/trustees/${t.id}`, { method: 'PATCH', body: changes });
-    reload();
-  };
-
-  const remove = async (t) => {
-    if (!window.confirm(`Remove ${t.name || t.email} as an emergency contact?`)) return;
-    await api(`/trustees/${t.id}`, { method: 'DELETE' });
-    reload();
+  const update = (person, changes) => run(async () => {
+    await api(`/trustees/${person.id}`, { method: 'PATCH', body: changes });
+    await trusted.reload();
+  });
+  const remove = async (person) => {
+    if (!(await confirm({ text: t('trusted.removeConfirm', { name: person.name || person.email }), action: t('trusted.remove') }))) return;
+    await run(() => api(`/trustees/${person.id}`, { method: 'DELETE' }), t('trusted.removed'));
+    trusted.reload();
   };
 
   return (
-    <section className="card">
-      <h2>Your emergency contacts</h2>
-      <p className="muted">
-        People you trust to tell us if something has happened to you. They need their own Legacy Planner account with this email.
-        They only see your name and whether a notification run is in progress, never your checklist, contacts or messages.
-      </p>
-      <table>
-        <thead><tr><th>Person</th><th>Status</th><th>Can report</th><th>Can confirm sending</th><th><span className="sr-only">Actions</span></th></tr></thead>
-        <tbody>
-          {data?.trustees.map((t) => (
-            <tr key={t.id}>
-              <td>{t.name || t.email}{t.name && <><br /><span className="muted">{t.email}</span></>}</td>
-              <td><StatusBadge status={t.status} /></td>
-              <td><input type="checkbox" aria-label={`${t.email} can report`} checked={t.canReport} onChange={(e) => update(t, { canReport: e.target.checked })} /></td>
-              <td><input type="checkbox" aria-label={`${t.email} can confirm sending`} checked={t.canConfirm} onChange={(e) => update(t, { canConfirm: e.target.checked })} /></td>
-              <td className="right"><button className="btn-link danger" onClick={() => remove(t)}>Remove</button></td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      {data?.trustees.length === 0 && <p className="muted">No emergency contacts yet.</p>}
-      <form onSubmit={add} className="add-trustee">
-        <Alert>{error}</Alert>
-        <Field label="Add by email" id="temail"><input id="temail" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required /></Field>
-        <label className="check"><input type="checkbox" checked={canConfirm} onChange={(e) => setCanConfirm(e.target.checked)} /> Can also confirm sending</label>
-        <button className="btn btn-primary">Add</button>
-      </form>
-    </section>
+    <Card title={t('trusted.mine')}>
+      <p className="muted">{t('trusted.mineIntro')}</p>
+      <Loaded query={trusted} isEmpty={(d) => d.trustees.length === 0} empty={t('trusted.mineEmpty')}>
+        {({ trustees }) => trustees.map((p) => (
+          <article key={p.id} className="person">
+            <div className="card-head"><h3>{p.name || p.email}</h3><Status value={p.status} words="trusted.status" /></div>
+            {p.name && <p className="muted">{p.email}</p>}
+            <SwitchField label={t('trusted.canReport')} value={p.canReport} onChange={(canReport) => update(p, { canReport })} />
+            <SwitchField label={t('trusted.canConfirm')} value={p.canConfirm} onChange={(canConfirm) => update(p, { canConfirm })} />
+            <Button look="plain" className="btn btn-plain btn-delete" onClick={() => remove(p)}>{t('trusted.remove')}</Button>
+          </article>
+        ))}
+      </Loaded>
+      <div className="person">
+        <h3>{t('trusted.add')}</h3>
+        <FormBody submit={add} submitLabel={t('trusted.add')}>
+          <TextField label={t('trusted.email')} type="email" required autoComplete="off" {...bind('email')} />
+          <CheckField label={t('trusted.canConfirm')} {...bind('canConfirm')} />
+        </FormBody>
+      </div>
+    </Card>
+  );
+}
+
+const STATUS_LINE = {
+  checkin_pending: (r) => t('trusted.checkinUntil', { date: formatDateTime(r.checkInDeadline) }),
+  awaiting_trustee: () => t('trusted.needsConfirm'),
+  awaiting_admin: () => t('trusted.needsAdmin'),
+  scheduled: (r) => t('trusted.sendsAt', { date: formatDateTime(r.dispatchAt) }),
+  dispatching: () => t('trusted.sendingNow'),
+};
+
+const actionPath = {
+  report: (p) => `/trustees/people/${p.id}/report`,
+  confirm: (p) => `/trustees/people/${p.id}/activations/${p.currentRun.id}/confirm`,
+  withdraw: (p) => `/trustees/people/${p.id}/activations/${p.currentRun.id}/withdraw`,
+};
+
+function actionsFor(person) {
+  const run = person.currentRun;
+  if (!run) return person.canReport ? ['report'] : [];
+  return [
+    run.status === 'awaiting_trustee' && person.canConfirm && !run.reportedByMe && 'confirm',
+    run.reportedByMe && run.status !== 'dispatching' && 'withdraw',
+  ].filter(Boolean);
+}
+
+function ActionSheet({ kind, person, onClose, onDone }) {
+  const { notify } = useFeedback();
+  const [password, setPassword] = useState('');
+  const submit = async () => {
+    await api(actionPath[kind](person), { method: 'POST', body: { password } });
+    onDone();
+    notify(t('trusted.done', { name: person.name }));
+  };
+  return (
+    <FormSheet open title={t(`trusted.${kind}.title`)} onClose={onClose} submit={submit} submitLabel={t(`trusted.${kind}.submit`)} look={kind === 'withdraw' ? 'primary' : 'danger'}>
+      <p>{t(`trusted.${kind}.explain`, { name: person.name })}</p>
+      <PasswordField value={password} onChange={setPassword} />
+    </FormSheet>
   );
 }
 
@@ -76,109 +96,56 @@ function PeopleWhoTrustMe() {
   const invites = useApi('/trustees/invitations');
   const people = useApi('/trustees/people');
   const [action, setAction] = useState(null);
-  const [password, setPassword] = useState('');
-  const [error, setError] = useState('');
   const [notes, setNotes] = useState(null);
+  const [run, busy] = useAction();
+  const waiting = invites.data?.invitations || [];
 
-  const readNotes = async (p) => {
-    try {
-      setNotes(await api(`/trustees/people/${p.id}/vault`));
-    } catch (err) {
-      setNotes({ name: p.name, entries: [], error: err.message });
-    }
-  };
-
-  const answer = async (inv, verb) => {
-    await api(`/trustees/invitations/${inv.id}/${verb}`, { method: 'POST' });
-    invites.reload();
-    people.reload();
-  };
-
-  const close = () => { setAction(null); setPassword(''); setError(''); };
-
-  const submit = async (e) => {
-    e.preventDefault();
-    try {
-      await api(ACTIONS[action.kind].path(action.person), { method: 'POST', body: { password } });
-      close();
-      people.reload();
-    } catch (err) {
-      setError(err.message);
-    }
-  };
+  const answer = (invite, verb) => run(async () => {
+    await api(`/trustees/invitations/${invite.id}/${verb}`, { method: 'POST' });
+    await Promise.all([invites.reload(), people.reload()]);
+  });
+  const read = (p) => run(async () => setNotes(await api(`/trustees/people/${p.id}/vault`)));
 
   return (
-    <section className="card">
-      <h2>People who trust you</h2>
-      {invites.data?.invitations.map((inv) => (
-        <div key={inv.id} className="alert alert-info">
-          <strong>{inv.ownerName}</strong> asked you to be an emergency contact
-          {inv.canConfirm ? ', including confirming that their messages should be sent' : ''}.
+    <Card title={t('trusted.theirs')}>
+      {waiting.map((invite) => (
+        <Alert key={invite.id} kind="info">
+          <T k={invite.canConfirm ? 'trusted.inviteConfirm' : 'trusted.invite'} name={invite.ownerName} />
           <div className="actions">
-            <button className="btn btn-primary" onClick={() => answer(inv, 'accept')}>Accept</button>
-            <button className="btn" onClick={() => answer(inv, 'decline')}>Decline</button>
+            <Button disabled={busy} onClick={() => answer(invite, 'decline')}>{t('trusted.decline')}</Button>
+            <Button look="primary" disabled={busy} onClick={() => answer(invite, 'accept')}>{t('trusted.accept')}</Button>
           </div>
-        </div>
+        </Alert>
       ))}
-      {people.data?.people.map((p) => {
-        const run = p.currentRun;
-        return (
-          <div key={p.id} className="person">
-            <h3>{p.name} <span className="muted">{p.email}</span></h3>
-            {run ? (
-              <p>
-                <StatusBadge status={run.status} />{' '}
-                {run.status === 'checkin_pending' && <>They have until {formatDateTime(run.checkInDeadline)} to sign in and stop it.</>}
-                {run.status === 'awaiting_trustee' && <>Waiting for an emergency contact to confirm.</>}
-                {run.status === 'scheduled' && <>Messages send at {formatDateTime(run.dispatchAt)} unless they sign in.</>}
-              </p>
-            ) : <p className="muted">Nothing in progress.</p>}
-            {p.vaultAvailable && <p>{p.name} left notes for their emergency contacts.</p>}
+      <Loaded query={people} isEmpty={(d) => d.people.length === 0} empty={waiting.length === 0 && t('trusted.theirsEmpty')}>
+        {(d) => d.people.map((p) => (
+          <article key={p.id} className="person">
+            <div className="card-head"><h3>{p.name}</h3>{p.currentRun && <Status value={p.currentRun.status} words="send.status" />}</div>
+            <p className="muted">{p.email}</p>
+            <p>{p.currentRun ? STATUS_LINE[p.currentRun.status]?.(p.currentRun) : t('trusted.nothing')}</p>
+            {p.vaultAvailable && <p>{t('trusted.notesReady', { name: p.name })}</p>}
             <div className="actions">
-              {p.vaultAvailable && <button className="btn btn-primary" onClick={() => readNotes(p)}>Read what they left for you</button>}
-              {!run && p.canReport && <button className="btn btn-danger" onClick={() => setAction({ kind: 'report', person: p })}>Report that something has happened</button>}
-              {run?.status === 'awaiting_trustee' && p.canConfirm && !run.reportedByMe && (
-                <button className="btn btn-danger" onClick={() => setAction({ kind: 'confirm', person: p })}>Confirm sending</button>
-              )}
-              {run?.reportedByMe && ['checkin_pending', 'awaiting_trustee', 'awaiting_admin', 'scheduled'].includes(run.status) && (
-                <button className="btn" onClick={() => setAction({ kind: 'withdraw', person: p })}>Withdraw my report</button>
-              )}
+              {actionsFor(p).map((kind) => <Button key={kind} look={kind === 'confirm' ? 'danger' : 'quiet'} onClick={() => setAction({ kind, person: p })}>{t(`trusted.${kind}.open`)}</Button>)}
+              {p.vaultAvailable && <Button look="primary" disabled={busy} onClick={() => read(p)}>{t('trusted.readNotes')}</Button>}
             </div>
-          </div>
-        );
-      })}
-      {people.data?.people.length === 0 && invites.data?.invitations.length === 0 && <p className="muted">Nobody has added you yet.</p>}
-
-      <Modal open={Boolean(notes)} title={notes ? `Notes from ${notes.name}` : ''} onClose={() => setNotes(null)}>
-        <Alert>{notes?.error}</Alert>
-        {notes && <EntryList entries={notes.entries} />}
-        <div className="actions"><button className="btn" onClick={() => setNotes(null)}>Close</button></div>
-      </Modal>
-
-      <Modal open={Boolean(action)} title={action ? ACTIONS[action.kind].title : ''} onClose={close}>
-        <form onSubmit={submit}>
-          <Alert>{error}</Alert>
-          {action?.kind === 'report' && (
-            <p>{action.person.name} will get a text asking them to sign in. If they don't, their prepared messages are scheduled, with a further waiting period before anything is sent.</p>
-          )}
-          {action?.kind === 'confirm' && <p>Their messages will be scheduled to send after their waiting period. They can still stop it by signing in.</p>}
-          <Field label="Your password" id="trpw">
-            <input id="trpw" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required />
-          </Field>
-          <div className="actions">
-            <button type="button" className="btn" onClick={close}>Cancel</button>
-            <button className={action?.kind === 'withdraw' ? 'btn btn-primary' : 'btn btn-danger'}>{action && ACTIONS[action.kind].button}</button>
-          </div>
-        </form>
-      </Modal>
-    </section>
+          </article>
+        ))}
+      </Loaded>
+      {notes && (
+        <Modal open title={t('trusted.notesTitle', { name: notes.name })} onClose={() => setNotes(null)}>
+          <NoteGroups entries={notes.entries} wrap={(label, rows) => <section key={label}><h3>{label}</h3>{rows}</section>} />
+          <div className="actions"><Button onClick={() => setNotes(null)}>{t('common.close')}</Button></div>
+        </Modal>
+      )}
+      {action && <ActionSheet {...action} onClose={() => setAction(null)} onDone={() => { setAction(null); people.reload(); }} />}
+    </Card>
   );
 }
 
 export default function Trusted() {
   return (
     <>
-      <h1>Emergency contacts</h1>
+      <PageHead title={t('screens.trusted')} />
       <MyContacts />
       <PeopleWhoTrustMe />
     </>

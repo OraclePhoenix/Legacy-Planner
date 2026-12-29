@@ -22,6 +22,8 @@ const config = {
   notificationsEnabled: bool(process.env.NOTIFICATIONS_ENABLED, true),
   // Sign-in/registration attempts per IP per 15 minutes.
   authRateLimit: parseInt(process.env.AUTH_RATE_LIMIT || '20', 10),
+  // All requests per IP per 15 minutes.
+  apiRateLimit: parseInt(process.env.API_RATE_LIMIT || '300', 10),
   schedulerEnabled: bool(process.env.SCHEDULER_ENABLED, true),
   schedulerIntervalMs: parseInt(process.env.SCHEDULER_INTERVAL_MS || '60000', 10),
   // SMTP connection string, e.g. smtps://user:pass@smtp.example.com:465. Blank means mock mode.

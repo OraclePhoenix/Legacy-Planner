@@ -1,8 +1,11 @@
-const TOKEN_KEY = 'lp_token';
+import { API_ORIGIN, secureStore } from '../platform.js';
+import { t } from '../words.jsx';
 
-export const tokenStore = {
-  get: () => localStorage.getItem(TOKEN_KEY),
-  set: (t) => (t ? localStorage.setItem(TOKEN_KEY, t) : localStorage.removeItem(TOKEN_KEY)),
+let token = null;
+export const session = {
+  get: () => token,
+  load: async () => { token = await secureStore.get().catch(() => null); return token; },
+  set: (next) => { token = next; return secureStore.set(next); },
 };
 
 export class ApiError extends Error {
@@ -16,21 +19,27 @@ export class ApiError extends Error {
 let onUnauthorized = () => {};
 export const setUnauthorizedHandler = (fn) => { onUnauthorized = fn; };
 
-export async function api(path, { method = 'GET', body, raw = false } = {}) {
+export async function api(path, { method = 'GET', body, as = 'json' } = {}) {
   const headers = {};
-  const token = tokenStore.get();
-  if (token) headers.Authorization = `Bearer ${token}`;
+  const sent = token;
+  if (sent) headers.Authorization = `Bearer ${sent}`;
   const isForm = body instanceof FormData;
   if (body && !isForm) headers['Content-Type'] = 'application/json';
 
-  const res = await fetch(`/api${path}`, { method, headers, body: isForm ? body : body && JSON.stringify(body) });
-  if (res.status === 401 && token && !path.startsWith('/auth')) onUnauthorized();
-  if (raw && res.ok) return res;
+  let res;
+  try {
+    res = await fetch(`${API_ORIGIN}/api${path}`, { method, headers, body: isForm ? body : body && JSON.stringify(body) });
+  } catch {
+    throw new ApiError(0, t('common.noConnection'));
+  }
+  // A late reply to an old token must not sign out someone who has just signed in.
+  if (res.status === 401 && sent && sent === token && !path.startsWith('/auth')) onUnauthorized();
+  if (res.ok && as === 'text') return res.text();
   if (res.status === 204) return null;
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     const detail = data.details?.map((d) => d.message || `${d.field}: invalid`).join(', ');
-    throw new ApiError(res.status, detail ? `${data.error}: ${detail}` : data.error || 'Request failed', data.details);
+    throw new ApiError(res.status, detail ? `${data.error}: ${detail}` : data.error || t('common.requestFailed'), data.details);
   }
   return data;
 }

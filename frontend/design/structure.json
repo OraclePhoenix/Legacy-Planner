@@ -1,0 +1,29 @@
+{
+  "$comment": "What the app is called, which screens it has and how they are grouped. The sidebar, the iOS tab bar, the section tabs and the routes are all built from this file. Names on screen live in words.json under `screens` and `sections`.",
+  "app": {
+    "name": "Legacy Planner",
+    "shortName": "Legacy",
+    "id": "com.oraclephoenix.legacyplanner",
+    "description": "Organize end-of-life tasks and the messages that reach your people."
+  },
+  "sections": [
+    { "id": "home",      "icon": "house",          "screens": ["home"] },
+    { "id": "checklist", "icon": "list-checks",    "screens": ["checklist"] },
+    { "id": "people",    "icon": "users",          "screens": ["contacts", "trusted"] },
+    { "id": "messages",  "icon": "message-square", "screens": ["messages", "vault", "send"] },
+    { "id": "account",   "icon": "circle-user",    "screens": ["settings", "security", "activity", "admin"] }
+  ],
+  "screens": {
+    "home":      { "path": "/" },
+    "checklist": { "path": "/checklist" },
+    "contacts":  { "path": "/contacts" },
+    "trusted":   { "path": "/trusted" },
+    "messages":  { "path": "/messages" },
+    "vault":     { "path": "/vault" },
+    "send":      { "path": "/send" },
+    "settings":  { "path": "/settings" },
+    "security":  { "path": "/security" },
+    "activity":  { "path": "/activity" },
+    "admin":     { "path": "/admin", "role": "admin" }
+  }
+}

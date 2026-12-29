@@ -1,104 +1,91 @@
 import { useState } from 'react';
 import { api } from '../api/client.js';
 import { useAuth } from '../auth.jsx';
-import { Alert, Field } from '../components/ui.jsx';
+import { useFeedback } from '../components/feedback.jsx';
+import { Mark } from '../components/Mark.jsx';
+import { Alert, Button, Card, PasswordField, TextField } from '../components/ui.jsx';
+import { useForm } from '../hooks.js';
+import { APP } from '../structure.js';
+import { t } from '../words.jsx';
 
-const SUBTITLE = {
-  login: 'Sign in to your plan.',
-  register: 'Create your account.',
-  forgot: 'We will text a reset code to the mobile number saved in your settings.',
-  reset: 'Enter the code we texted you and choose a new password.',
-  code: 'Enter the 6-digit code from your authenticator app, or one of your recovery codes.',
+const FIELDS = {
+  login: ['email', 'password'],
+  register: ['name', 'email', 'password'],
+  forgot: ['email'],
+  reset: ['email', 'code', 'password'],
+  code: ['totp'],
 };
 
 export default function Login() {
   const { signIn } = useAuth();
+  const { notify } = useFeedback();
   const [mode, setMode] = useState('login');
-  const [form, setForm] = useState({ name: '', email: '', password: '', code: '' });
-  const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
+  const [form, bind, setForm] = useForm({ name: '', email: '', password: '', code: '', totp: '' });
+  const [message, setMessage] = useState({});
   const [busy, setBusy] = useState(false);
-  const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
-  const go = (next) => { setMode(next); setError(''); setNotice(''); };
+  const go = (next) => { setMode(next); setMessage({}); };
+  const has = (field) => FIELDS[mode].includes(field);
 
-  const [totp, setTotp] = useState('');
-  const welcome = (data) => {
+  // Shown as a notice, because signing in replaces this screen.
+  const login = async (extra) => {
+    const data = await signIn('login', { email: form.email, password: form.password, ...extra });
     if (data.twoFactorRequired) {
-      setMode('code');
-      setTotp('');
-      return;
-    }
-    if (data.cancelledInactivityRuns) setNotice('Welcome back. A pending inactivity notification was cancelled.');
-    if (data.recoveryCodesLeft !== undefined) {
-      window.alert(`You used a recovery code. ${data.recoveryCodesLeft} left. You can make new ones in Settings.`);
-    }
+      setForm({ ...form, totp: '' });
+      go('code');
+    } else if (data.recoveryCodesLeft !== undefined) notify(t('signIn.recoveryUsed', { count: data.recoveryCodesLeft }));
+    else if (data.cancelledInactivityRuns) notify(t('signIn.welcomeBack'));
+  };
+
+  const submitters = {
+    login: () => login(),
+    code: () => login({ code: form.totp }),
+    register: () => signIn('register', { name: form.name, email: form.email, password: form.password }),
+    forgot: async () => {
+      await api('/auth/forgot-password', { method: 'POST', body: { email: form.email } });
+      setForm({ ...form, password: '', code: '' });
+      setMode('reset');
+      setMessage({ info: t('signIn.codeSent') });
+    },
+    reset: async () => {
+      await api('/auth/reset-password', { method: 'POST', body: { email: form.email, code: form.code, password: form.password } });
+      await login();
+    },
   };
 
   const submit = async (e) => {
     e.preventDefault();
     setBusy(true);
-    setError('');
+    setMessage({});
     try {
-      if (mode === 'login') welcome(await signIn('login', { email: form.email, password: form.password }));
-      else if (mode === 'code') welcome(await signIn('login', { email: form.email, password: form.password, code: totp }));
-      else if (mode === 'register') await signIn('register', { name: form.name, email: form.email, password: form.password });
-      else if (mode === 'forgot') {
-        await api('/auth/forgot-password', { method: 'POST', body: { email: form.email } });
-        setForm({ ...form, password: '', code: '' });
-        setMode('reset');
-        setNotice('If that account has a mobile number saved, a 6-digit code is on its way. It works for 15 minutes.');
-      } else if (mode === 'reset') {
-        await api('/auth/reset-password', { method: 'POST', body: { email: form.email, code: form.code, password: form.password } });
-        welcome(await signIn('login', { email: form.email, password: form.password }));
-      }
+      await submitters[mode]();
     } catch (err) {
-      setError(err.message);
+      setMessage({ error: err.message });
     } finally {
       setBusy(false);
     }
   };
 
-  const newPassword = mode === 'register' || mode === 'reset';
-
   return (
-    <main className="auth-page">
-      <form className="card auth-card" onSubmit={submit}>
-        <h1>Legacy Planner</h1>
-        <p className="muted">{SUBTITLE[mode]}</p>
-        <Alert>{error}</Alert>
-        <Alert kind="info">{notice}</Alert>
-        {mode === 'register' && (
-          <Field label="Name" id="name"><input id="name" value={form.name} onChange={set('name')} required autoComplete="name" /></Field>
-        )}
-        {mode === 'code' && (
-          <Field label="Code" id="totp">
-            <input id="totp" value={totp} onChange={(e) => setTotp(e.target.value)} required autoFocus autoComplete="one-time-code" />
-          </Field>
-        )}
-        {mode !== 'code' && <Field label="Email" id="email"><input id="email" type="email" value={form.email} onChange={set('email')} required autoComplete="email" /></Field>}
-        {mode === 'reset' && (
-          <Field label="Code from the text" id="code">
-            <input id="code" value={form.code} onChange={set('code')} required inputMode="numeric" autoComplete="one-time-code" pattern="\s*\d{6}\s*" />
-          </Field>
-        )}
-        {mode !== 'forgot' && mode !== 'code' && (
-          <Field label={mode === 'reset' ? 'New password' : 'Password'} id="password" hint={newPassword ? 'At least 10 characters, with a letter and a number.' : null}>
-            <input id="password" type="password" value={form.password} onChange={set('password')} required
-              autoComplete={newPassword ? 'new-password' : 'current-password'} aria-describedby={newPassword ? 'password-hint' : undefined} />
-          </Field>
-        )}
-        <button className="btn btn-primary" disabled={busy}>
-          {{ login: 'Sign in', register: 'Create account', forgot: 'Text me a code', reset: 'Set new password', code: 'Sign in' }[mode]}
-        </button>
-        {mode === 'login' && <button type="button" className="btn-link" onClick={() => go('forgot')}>Forgot your password?</button>}
-        {mode === 'reset' && <button type="button" className="btn-link" onClick={() => go('forgot')}>Send a new code</button>}
-        <button type="button" className="btn-link" onClick={() => go(mode === 'login' ? 'register' : 'login')}>
-          {mode === 'login' ? 'New here? Create an account' : 'Back to sign in'}
-        </button>
-        {(mode === 'forgot' || mode === 'reset') && (
-          <p className="hint">No mobile number on your account? Whoever runs your Legacy Planner server can set a temporary password for you.</p>
-        )}
-      </form>
+    <main className="door">
+      <Card as="form" onSubmit={submit}>
+        <Mark />
+        <h1>{APP.name}</h1>
+        <p className="muted">{t(`signIn.${mode}.intro`)}</p>
+        <Alert>{message.error}</Alert>
+        <Alert kind="info">{message.info}</Alert>
+        {has('name') && <TextField label={t('signIn.name')} autoComplete="name" required {...bind('name')} />}
+        {has('email') && <TextField label={t('signIn.email')} type="email" autoComplete="email" autoCapitalize="none" required {...bind('email')} />}
+        {has('code') && <TextField label={t('signIn.resetCode')} inputMode="numeric" autoComplete="one-time-code" pattern="\s*\d{6}\s*" required {...bind('code')} />}
+        {has('totp') && <TextField label={t('signIn.codeLabel')} autoComplete="one-time-code" autoCapitalize="none" autoFocus required {...bind('totp')} />}
+        {has('password') && <PasswordField label={t(mode === 'reset' ? 'signIn.newPassword' : 'signIn.password')} fresh={mode !== 'login'} {...bind('password')} />}
+        <Button type="submit" look="primary" disabled={busy}>{t(`signIn.${mode}.submit`)}</Button>
+        {mode === 'login' && <Button look="plain" onClick={() => go('forgot')}>{t('signIn.toForgot')}</Button>}
+        {mode === 'reset' && <Button look="plain" onClick={() => go('forgot')}>{t('signIn.resend')}</Button>}
+        {mode === 'login'
+          ? <Button look="plain" onClick={() => go('register')}>{t('signIn.toRegister')}</Button>
+          : <Button look="plain" onClick={() => go('login')}>{t('signIn.toLogin')}</Button>}
+        {(mode === 'forgot' || mode === 'reset') && <p className="hint">{t('signIn.noPhone')}</p>}
+      </Card>
     </main>
   );
 }

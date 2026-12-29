@@ -1,0 +1,68 @@
+{
+  "$comment": "The look of Legacy Planner on the web and on iOS. Change a value here, run `npm run design`, and both apps follow. Every color needs a light and a dark value. `use` says what the token is for.",
+  "color": {
+    "bg":            { "light": "#f4f3ee", "dark": "#131614", "use": "Page background, launch screen" },
+    "surface":       { "light": "#ffffff", "dark": "#1c201d", "use": "Cards, sheets, bars" },
+    "sunken":        { "light": "#f8f7f3", "dark": "#141815", "use": "Text fields, message previews" },
+    "text":          { "light": "#1c211e", "dark": "#eceae4", "use": "Main text" },
+    "muted":         { "light": "#59615c", "dark": "#a7aea9", "use": "Secondary text" },
+    "line":          { "light": "#dfddd5", "dark": "#323834", "use": "Card edges and dividers" },
+    "control":       { "light": "#85897f", "dark": "#747d77", "use": "Outline of fields, checkboxes and switches" },
+    "primary":       { "light": "#2f5d50", "dark": "#7cc0a8", "use": "Main actions, links, progress" },
+    "on-primary":    { "light": "#ffffff", "dark": "#0c1713", "use": "Text on primary" },
+    "primary-soft":  { "light": "#e3eee9", "dark": "#20332c", "use": "Selected navigation, good or neutral status" },
+    "danger":        { "light": "#a23b2a", "dark": "#f2937f", "use": "Sending, deleting, errors" },
+    "on-danger":     { "light": "#ffffff", "dark": "#25100b", "use": "Text on danger" },
+    "danger-soft":   { "light": "#fae6e1", "dark": "#40241e", "use": "Error and failed status background" },
+    "caution":       { "light": "#7a5200", "dark": "#e9c069", "use": "Due soon, waiting" },
+    "caution-soft":  { "light": "#fcefd2", "dark": "#3a2f18", "use": "Waiting status background" },
+    "focus":         { "light": "#1b62d1", "dark": "#8abfff", "use": "Keyboard focus ring" },
+    "scrim":         { "light": "#0e14118c", "dark": "#000000a6", "use": "Behind an open sheet" }
+  },
+  "contrast": {
+    "$comment": "Pairs that must stay readable, checked in both themes by the tests. 4.5 is the WCAG AA minimum for text, 3 for outlines and focus rings.",
+    "text on bg": 4.5, "text on surface": 4.5, "text on sunken": 4.5,
+    "text on primary-soft": 4.5, "text on danger-soft": 4.5, "text on caution-soft": 4.5,
+    "muted on bg": 4.5, "muted on surface": 4.5, "muted on sunken": 4.5,
+    "primary on bg": 4.5, "primary on surface": 4.5, "primary on primary-soft": 4.5,
+    "danger on bg": 4.5, "danger on surface": 4.5, "danger on danger-soft": 4.5,
+    "caution on surface": 4.5, "caution on caution-soft": 4.5,
+    "on-primary on primary": 4.5, "on-danger on danger": 4.5,
+    "control on surface": 3, "control on sunken": 3,
+    "focus on bg": 3, "focus on surface": 3
+  },
+  "font": {
+    "body":    { "value": "system-ui, -apple-system, \"Segoe UI\", Roboto, sans-serif", "use": "All text. San Francisco on Apple devices." },
+    "mono":    { "value": "ui-monospace, Menlo, Consolas, monospace", "use": "Recovery codes and keys" }
+  },
+  "text": {
+    "$comment": "rem units, so text follows the reader's browser setting on the web and Dynamic Type on iOS.",
+    "title":   { "value": "1.75rem", "use": "Screen title" },
+    "heading": { "value": "1.125rem", "use": "Card heading" },
+    "body":    { "value": "1rem", "use": "Everything else" },
+    "small":   { "value": "0.875rem", "use": "Hints, dates, status labels" },
+    "tab":     { "value": "0.75rem", "use": "Tab bar labels" },
+    "figure":  { "value": "3rem", "use": "The one big number on Home" }
+  },
+  "space": {
+    "1": { "value": "0.25rem" }, "2": { "value": "0.5rem" }, "3": { "value": "0.75rem" }, "4": { "value": "1rem" },
+    "5": { "value": "1.5rem" }, "6": { "value": "2rem" }, "7": { "value": "3rem" }
+  },
+  "radius": {
+    "control": { "value": "0.625rem", "use": "Buttons and fields" },
+    "card":    { "value": "1rem", "use": "Cards and sheets" },
+    "pill":    { "value": "99rem", "use": "Status labels, switches, progress" }
+  },
+  "size": {
+    "tap":     { "value": "2.75rem", "use": "Smallest touch target (44 points)" },
+    "content": { "value": "64rem", "use": "Widest a screen's content gets" },
+    "reading": { "value": "42rem", "use": "Widest a paragraph gets" },
+    "sidebar": { "value": "16rem", "use": "Navigation on wide screens" }
+  },
+  "motion": {
+    "quick":   { "value": "180ms", "use": "Sheets, switches and notices. Off when the reader prefers reduced motion." }
+  },
+  "breakpoint": {
+    "wide":    { "value": "56rem", "use": "From here up: sidebar and centered dialogs. Below: tab bar and bottom sheets." }
+  }
+}

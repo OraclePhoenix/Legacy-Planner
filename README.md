@@ -15,6 +15,8 @@ Legacy Planner helps you organize end-of-life tasks, keep the people who matter 
 - **Admin**: review and confirm or reject inactivity runs for users who require it.
 - **Installable**: add it to your phone's home screen from the browser's share or menu button. Only the app's own files are kept on the device, never your data.
 
+- **iPhone app**: the same screens as the website in a native iOS app. Both are built from one theme, one set of words and one structure. See [docs/DESIGN.md](docs/DESIGN.md).
+
 ## How sending is protected
 
 Nothing goes out from a single click or a single missed login.
@@ -105,6 +107,19 @@ TEST_DATABASE_URL=postgres://USER:PASS@localhost:5432/legacy_test npm test
 
 They cover auth, ownership checks, encryption at rest, CSV import/export, and the full manual and inactivity send flows with simulated time.
 
+The frontend has its own checks:
+
+```bash
+cd frontend
+npm test          # one theme, one set of words, one structure (about a second)
+createdb legacy_e2e
+E2E_DATABASE_URL=postgres://USER:PASS@localhost:5432/legacy_e2e npm run e2e   # real browser, desktop and iPhone size
+```
+
+CI also builds the iOS app and runs it in an iPhone simulator.
+
+To fill a development server with an invented plan to look at, run `node tools/demo-data.mjs`. It prints the sign-in details.
+
 ## Configuration
 
 All settings are environment variables; see `.env.example` for the full list with comments.
@@ -119,6 +134,7 @@ All settings are environment variables; see `.env.example` for the full list wit
 | `SMTP_URL`, `EMAIL_FROM` | Email sending, e.g. `smtps://user:pass@smtp.example.com:465`. Blank means mock mode. |
 | `NOTIFICATIONS_ENABLED` | Master switch for sending. |
 | `SCHEDULER_INTERVAL_MS` | How often inactivity and due sends are checked. |
+| `AUTH_RATE_LIMIT`, `API_RATE_LIMIT` | Sign-in attempts (default 20) and all requests (default 300) allowed per address per 15 minutes. |
 | `DEFAULT_PHONE_COUNTRY` | Region for numbers entered without a country code. |
 
 ## Going live with Twilio
@@ -145,7 +161,12 @@ backend/
     utils/           encryption, phone validation, clock
   tests/             Jest + Supertest against PostgreSQL
 frontend/
-  src/pages/         Dashboard, Checklist, Contacts, Messages, Send, Emergency contacts, Activity, Settings, Admin
+  design/            Theme, words and structure shared by the web and iOS apps
+  src/               Screens and components for both apps
+  ios/               Xcode project for the iOS app
+  tests/, e2e/       Consistency checks and browser tests
+docs/DESIGN.md       How to change the design, and how to build the iOS app
+tools/               Invented demo data
 docker-compose.yml   PostgreSQL + API + Nginx-served frontend
 ```
 
