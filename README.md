@@ -80,7 +80,7 @@ docker compose exec backend npm run make-admin -- someone@example.com
 
 ## Local development
 
-Requirements: Node 20+ and PostgreSQL 14+.
+Requirements: Node 20+ and PostgreSQL 14+. Building the iOS app needs Node 24+.
 
 ```bash
 # Backend

@@ -81,7 +81,7 @@ There is one layout with one switch, `breakpoint.wide` in `theme.json`.
 
 ## Build the iOS app
 
-You need a Mac with a current Xcode (see [Capacitor's requirements](https://capacitorjs.com/docs/getting-started/environment-setup)), and your server reachable over https.
+You need a Mac with a current Xcode (see [Capacitor's requirements](https://capacitorjs.com/docs/getting-started/environment-setup)), Node 24 or later, and your server reachable over https. The app runs on iOS 16 and later.
 
 ```bash
 cd frontend
@@ -92,6 +92,6 @@ npm run ios:open
 
 In Xcode, choose your team under *Signing & Capabilities*, then press Run for a simulator or your phone, or *Product > Archive* for TestFlight and the App Store. Those last two need an Apple Developer account.
 
-Run `ios:build` again after changing anything in `frontend`. The server accepts the app without extra settings.
+Run `ios:build` again after changing anything in `frontend`. Update all the `@capacitor` packages together; for a new major version, run `npx cap migrate`. The server accepts the app without extra settings.
 
 The app id is `com.oraclephoenix.legacyplanner`. It can't change after the first upload to App Store Connect. To change it before then, edit `app.id` in `structure.json`, run `npm run design`, and set the same id in Xcode (the UI test target uses it with `.uitests` at the end).

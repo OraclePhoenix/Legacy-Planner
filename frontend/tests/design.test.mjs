@@ -176,3 +176,14 @@ test('only platform.js knows which app it is running in', () => {
     assert.doesNotMatch(code, /@capacitor\/|isNative|localStorage/, `${path}: move this into src/platform.js`);
   }
 });
+
+// ---- iOS -------------------------------------------------------------------
+test('every Capacitor package is on the same major version', () => {
+  const { dependencies, devDependencies } = JSON.parse(read('package.json'));
+  const all = Object.entries({ ...dependencies, ...devDependencies }).filter(([name]) => name.startsWith('@capacitor/'));
+  const major = (range) => range.match(/\d+/)[0];
+  const expected = major(dependencies['@capacitor/core']);
+  for (const [name, range] of all) {
+    assert.equal(major(range), expected, `package.json: ${name} is ${range}, but @capacitor/core is on ${expected}. The iOS app can't build with a mix.`);
+  }
+});
