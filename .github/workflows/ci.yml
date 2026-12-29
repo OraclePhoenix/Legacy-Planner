@@ -70,7 +70,7 @@ jobs:
     runs-on: macos-26-intel
     timeout-minutes: 45
     env:
-      DATABASE_URL: postgres://localhost:5432/legacy_ios
+      DATABASE_URL: postgres://postgres@localhost:5432/postgres
       JWT_SECRET: simulator-test-only-simulator-test-only
       VITE_API_URL: http://localhost:4000
     defaults:
@@ -89,12 +89,13 @@ jobs:
       - run: npm ci
         working-directory: backend
       - name: Start PostgreSQL
+        timeout-minutes: 3
+        # Ready-made binaries: Homebrew compiles PostgreSQL from source on these Macs.
         run: |
-          brew install --quiet postgresql@16
-          brew services start postgresql@16
-          bin="$(brew --prefix postgresql@16)/bin"
-          for i in $(seq 30); do "$bin/pg_isready" -q && break; sleep 1; done
-          "$bin/createdb" legacy_ios
+          npm install --prefix "$RUNNER_TEMP/pg" --no-save "@embedded-postgres/darwin-$(node -p process.arch)@16.16.0-beta.19"
+          bin="$(echo "$RUNNER_TEMP"/pg/node_modules/@embedded-postgres/*/native/bin)"
+          "$bin/initdb" -D "$RUNNER_TEMP/pgdata" -U postgres -E UTF8 --locale=C > /dev/null
+          "$bin/pg_ctl" -D "$RUNNER_TEMP/pgdata" -l "$RUNNER_TEMP/postgres.log" -w start || { cat "$RUNNER_TEMP/postgres.log"; exit 1; }
       - name: Start the server with an invented plan
         working-directory: backend
         run: |
