@@ -8,4 +8,11 @@ function normalizePhone(raw) {
   return parsed && parsed.isValid() ? parsed.number : null;
 }
 
-module.exports = { normalizePhone };
+// Returns a lower-cased email address, or null when it doesn't look like one.
+function normalizeEmail(raw) {
+  if (!raw) return null;
+  const email = String(raw).trim().toLowerCase();
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && email.length <= 254 ? email : null;
+}
+
+module.exports = { normalizePhone, normalizeEmail };

@@ -6,6 +6,7 @@ const { createApp } = require('./app');
 
 async function main() {
   await db.migrate();
+  await require('./services/checkins').backfillPhoneHashes();
   const server = createApp().listen(config.port, () => {
     console.log(`Legacy Planner API on :${config.port} (SMS ${sms.isLive() ? 'live' : 'mock'} mode, `
       + `notifications ${config.notificationsEnabled ? 'enabled' : 'disabled'})`);

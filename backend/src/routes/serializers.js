@@ -13,6 +13,10 @@ const serializeUser = (u) => ({
   dispatchDelayHours: u.dispatch_delay_hours,
   requireAdminConfirmation: u.require_admin_confirmation,
   requireTrusteeConfirmation: u.require_trustee_confirmation,
+  twoFactorEnabled: Boolean(u.totp_enabled),
+  remindersEnabled: u.reminders_enabled,
+  reminderIntervalDays: u.reminder_interval_days,
+  reminderLookaheadDays: u.reminder_lookahead_days,
   createdAt: u.created_at,
 });
 
@@ -20,6 +24,7 @@ const serializeContact = (c) => ({
   id: c.id,
   name: decrypt(c.name_enc),
   phone: decrypt(c.phone_enc),
+  email: decrypt(c.email_enc),
   relationship: c.relationship,
   priority: c.priority,
   createdAt: c.created_at,
@@ -55,4 +60,19 @@ const serializeActivation = (a) => ({
   ...(a.user_name ? { userName: a.user_name, userEmail: a.user_email } : {}),
 });
 
-module.exports = { serializeUser, serializeContact, serializeItem, serializeActivation };
+const serializeDelivery = (d) => ({
+  id: d.id,
+  contactId: d.contact_id,
+  contactName: d.name_enc ? decrypt(d.name_enc) : null,
+  templateId: d.template_id,
+  templateName: d.template_name || null,
+  channel: d.channel,
+  status: d.status,
+  attempts: d.attempts,
+  nextAttemptAt: d.next_attempt_at,
+  error: d.error,
+  createdAt: d.created_at,
+  updatedAt: d.updated_at,
+});
+
+module.exports = { serializeUser, serializeContact, serializeItem, serializeActivation, serializeDelivery };

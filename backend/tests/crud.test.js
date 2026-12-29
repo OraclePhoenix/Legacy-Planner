@@ -69,7 +69,7 @@ describe('contacts', () => {
     const out = await api(user).get('/api/contacts/export').expect(200);
     expect(out.headers['content-type']).toMatch(/text\/csv/);
     expect(out.text).toContain('+14155550125');
-    expect(out.text.split('\n')[0]).toBe('name,phone,relationship,priority');
+    expect(out.text.split('\n')[0]).toBe('name,phone,relationship,priority,email');
   });
 });
 

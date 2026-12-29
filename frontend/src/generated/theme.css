@@ -1,0 +1,68 @@
+/* Generated from design/ by `npm run design`. Do not edit. */
+@custom-media --wide (min-width: 56rem);
+
+:root {
+  color-scheme: light dark;
+  --bg: #f4f3ee;
+  --surface: #ffffff;
+  --sunken: #f8f7f3;
+  --text: #1c211e;
+  --muted: #59615c;
+  --line: #dfddd5;
+  --control: #85897f;
+  --primary: #2f5d50;
+  --on-primary: #ffffff;
+  --primary-soft: #e3eee9;
+  --danger: #a23b2a;
+  --on-danger: #ffffff;
+  --danger-soft: #fae6e1;
+  --caution: #7a5200;
+  --caution-soft: #fcefd2;
+  --focus: #1b62d1;
+  --scrim: #0e14118c;
+  --font-body: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, Menlo, Consolas, monospace;
+  --text-title: 1.75rem;
+  --text-heading: 1.125rem;
+  --text-body: 1rem;
+  --text-small: 0.875rem;
+  --text-tab: 0.75rem;
+  --text-figure: 3rem;
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2rem;
+  --space-7: 3rem;
+  --radius-control: 0.625rem;
+  --radius-card: 1rem;
+  --radius-pill: 99rem;
+  --size-tap: 2.75rem;
+  --size-content: 64rem;
+  --size-reading: 42rem;
+  --size-sidebar: 16rem;
+  --motion-quick: 180ms;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #131614;
+    --surface: #1c201d;
+    --sunken: #141815;
+    --text: #eceae4;
+    --muted: #a7aea9;
+    --line: #323834;
+    --control: #747d77;
+    --primary: #7cc0a8;
+    --on-primary: #0c1713;
+    --primary-soft: #20332c;
+    --danger: #f2937f;
+    --on-danger: #25100b;
+    --danger-soft: #40241e;
+    --caution: #e9c069;
+    --caution-soft: #3a2f18;
+    --focus: #8abfff;
+    --scrim: #000000a6;
+  }
+}

@@ -32,6 +32,16 @@ jobs:
 
   frontend:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: legacy
+          POSTGRES_PASSWORD: legacy
+          POSTGRES_DB: legacy_e2e
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U legacy" --health-interval 5s --health-retries 10
     defaults:
       run:
         working-directory: frontend
@@ -41,6 +51,88 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: frontend/package-lock.json
+          cache-dependency-path: |
+            frontend/package-lock.json
+            backend/package-lock.json
       - run: npm ci
-      - run: npm run build
+      - run: npm ci
+        working-directory: backend
+      - name: Generated design files are up to date
+        run: npm run design -- --check
+      - name: One theme, one set of words, one structure
+        run: npm test
+      - run: npx playwright install --with-deps chromium webkit
+      - name: Every screen, wide and iPhone
+        run: npm run e2e -- --trace off
+
+  ios:
+    # Apple silicon. If GitHub has none free it cancels this job after 15 minutes: re-run it later.
+    # Its Intel Macs are easier to get but too slow for a simulator, and fail at random.
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      DATABASE_URL: postgres://postgres@localhost:5432/postgres
+      JWT_SECRET: simulator-test-only-simulator-test-only
+      VITE_API_URL: http://localhost:4000
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            frontend/package-lock.json
+            backend/package-lock.json
+      - run: npm ci
+      - run: npm ci
+        working-directory: backend
+      - name: Start PostgreSQL
+        timeout-minutes: 3
+        # Ready-made binaries: no Homebrew download or compiling.
+        run: |
+          npm install --prefix "$RUNNER_TEMP/pg" --no-save "@embedded-postgres/darwin-$(node -p process.arch)@16.16.0-beta.19"
+          bin="$(echo "$RUNNER_TEMP"/pg/node_modules/@embedded-postgres/*/native/bin)"
+          "$bin/initdb" -D "$RUNNER_TEMP/pgdata" -U postgres -E UTF8 --locale=C > /dev/null
+          "$bin/pg_ctl" -D "$RUNNER_TEMP/pgdata" -l "$RUNNER_TEMP/postgres.log" -w start || { cat "$RUNNER_TEMP/postgres.log"; exit 1; }
+      - name: Start the server with an invented plan
+        working-directory: backend
+        run: |
+          export ENCRYPTION_KEY=$(openssl rand -hex 32)
+          nohup node src/server.js > "$RUNNER_TEMP/api.log" 2>&1 &
+          for i in $(seq 30); do curl -fs localhost:4000/api/health && break; sleep 1; done
+          node ../tools/demo-data.mjs http://localhost:4000 ios
+      - name: Build the app
+        run: npm run ios:build
+      - name: The iOS project is committed as built
+        run: git diff --exit-code -- ios
+      - name: Run it in an iPhone simulator
+        shell: bash # with pipefail, so a failed test fails this step
+        env:
+          TEST_RUNNER_EMAIL: margaret.ios@example.com
+          TEST_RUNNER_PASSWORD: demo-password-1
+          TEST_RUNNER_SHOTS: ${{ runner.temp }}/shots
+        run: |
+          mkdir -p "$RUNNER_TEMP/shots"
+          phone=$(xcrun simctl list devices available -j | node -e '
+            const { devices } = JSON.parse(require("fs").readFileSync(0, "utf8"));
+            const phones = Object.values(devices).flat().filter((d) => /^iPhone \d+( Pro)?$/.test(d.name));
+            console.log(phones.at(-1).udid);')
+          xcrun simctl bootstatus "$phone" -b
+          # No first-time typing tip over the keys.
+          xcrun simctl spawn "$phone" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true
+          # Signed for this Mac only: iOS keeps unsigned apps out of the Keychain.
+          xcodebuild test -project ios/App/App.xcodeproj -scheme App -destination "id=$phone" \
+            -resultBundlePath "$RUNNER_TEMP/ios.xcresult" CODE_SIGN_IDENTITY=- | tee "$RUNNER_TEMP/xcodebuild.log" | grep -E "error:|warning: .*App/App|Test Case|Test Suite|\*\*"
+      - name: Server log
+        if: failure()
+        working-directory: .
+        run: tail -50 "$RUNNER_TEMP/api.log"; grep " t = " "$RUNNER_TEMP/xcodebuild.log" | grep -vE "Checking|Capturing|Find " | tail -100
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: iphone-screenshots
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: ignore

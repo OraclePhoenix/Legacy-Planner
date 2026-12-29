@@ -1,0 +1,8 @@
+{
+  "appId": "com.oraclephoenix.legacyplanner",
+  "appName": "Legacy Planner",
+  "webDir": "dist",
+  "ios": {
+    "contentInset": "never"
+  }
+}

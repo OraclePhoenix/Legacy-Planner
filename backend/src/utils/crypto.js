@@ -22,4 +22,8 @@ function decrypt(payload) {
   return Buffer.concat([decipher.update(Buffer.from(ct, 'base64')), decipher.final()]).toString('utf8');
 }
 
-module.exports = { encrypt, decrypt };
+// Deterministic keyed hash for looking a value up without storing it in the clear.
+const INDEX_KEY = crypto.createHmac('sha256', KEY).update('lookup-index-v1').digest();
+const lookupHash = (value) => (value ? crypto.createHmac('sha256', INDEX_KEY).update(String(value)).digest('hex') : null);
+
+module.exports = { encrypt, decrypt, lookupHash };

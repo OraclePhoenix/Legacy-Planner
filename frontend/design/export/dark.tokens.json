@@ -1,0 +1,191 @@
+{
+  "$description": "Generated from design/ by `npm run design`. Do not edit.",
+  "color": {
+    "bg": {
+      "$type": "color",
+      "$value": "#131614",
+      "$description": "Page background, launch screen"
+    },
+    "surface": {
+      "$type": "color",
+      "$value": "#1c201d",
+      "$description": "Cards, sheets, bars"
+    },
+    "sunken": {
+      "$type": "color",
+      "$value": "#141815",
+      "$description": "Text fields, message previews"
+    },
+    "text": {
+      "$type": "color",
+      "$value": "#eceae4",
+      "$description": "Main text"
+    },
+    "muted": {
+      "$type": "color",
+      "$value": "#a7aea9",
+      "$description": "Secondary text"
+    },
+    "line": {
+      "$type": "color",
+      "$value": "#323834",
+      "$description": "Card edges and dividers"
+    },
+    "control": {
+      "$type": "color",
+      "$value": "#747d77",
+      "$description": "Outline of fields, checkboxes and switches"
+    },
+    "primary": {
+      "$type": "color",
+      "$value": "#7cc0a8",
+      "$description": "Main actions, links, progress"
+    },
+    "on-primary": {
+      "$type": "color",
+      "$value": "#0c1713",
+      "$description": "Text on primary"
+    },
+    "primary-soft": {
+      "$type": "color",
+      "$value": "#20332c",
+      "$description": "Selected navigation, good or neutral status"
+    },
+    "danger": {
+      "$type": "color",
+      "$value": "#f2937f",
+      "$description": "Sending, deleting, errors"
+    },
+    "on-danger": {
+      "$type": "color",
+      "$value": "#25100b",
+      "$description": "Text on danger"
+    },
+    "danger-soft": {
+      "$type": "color",
+      "$value": "#40241e",
+      "$description": "Error and failed status background"
+    },
+    "caution": {
+      "$type": "color",
+      "$value": "#e9c069",
+      "$description": "Due soon, waiting"
+    },
+    "caution-soft": {
+      "$type": "color",
+      "$value": "#3a2f18",
+      "$description": "Waiting status background"
+    },
+    "focus": {
+      "$type": "color",
+      "$value": "#8abfff",
+      "$description": "Keyboard focus ring"
+    },
+    "scrim": {
+      "$type": "color",
+      "$value": "#000000a6",
+      "$description": "Behind an open sheet"
+    }
+  },
+  "text": {
+    "title": {
+      "$type": "dimension",
+      "$value": "28px",
+      "$description": "Screen title"
+    },
+    "heading": {
+      "$type": "dimension",
+      "$value": "18px",
+      "$description": "Card heading"
+    },
+    "body": {
+      "$type": "dimension",
+      "$value": "16px",
+      "$description": "Everything else"
+    },
+    "small": {
+      "$type": "dimension",
+      "$value": "14px",
+      "$description": "Hints, dates, status labels"
+    },
+    "tab": {
+      "$type": "dimension",
+      "$value": "12px",
+      "$description": "Tab bar labels"
+    },
+    "figure": {
+      "$type": "dimension",
+      "$value": "48px",
+      "$description": "The one big number on Home"
+    }
+  },
+  "space": {
+    "1": {
+      "$type": "dimension",
+      "$value": "4px"
+    },
+    "2": {
+      "$type": "dimension",
+      "$value": "8px"
+    },
+    "3": {
+      "$type": "dimension",
+      "$value": "12px"
+    },
+    "4": {
+      "$type": "dimension",
+      "$value": "16px"
+    },
+    "5": {
+      "$type": "dimension",
+      "$value": "24px"
+    },
+    "6": {
+      "$type": "dimension",
+      "$value": "32px"
+    },
+    "7": {
+      "$type": "dimension",
+      "$value": "48px"
+    }
+  },
+  "radius": {
+    "control": {
+      "$type": "dimension",
+      "$value": "10px",
+      "$description": "Buttons and fields"
+    },
+    "card": {
+      "$type": "dimension",
+      "$value": "16px",
+      "$description": "Cards and sheets"
+    },
+    "pill": {
+      "$type": "dimension",
+      "$value": "1584px",
+      "$description": "Status labels, switches, progress"
+    }
+  },
+  "size": {
+    "tap": {
+      "$type": "dimension",
+      "$value": "44px",
+      "$description": "Smallest touch target (44 points)"
+    },
+    "content": {
+      "$type": "dimension",
+      "$value": "1024px",
+      "$description": "Widest a screen's content gets"
+    },
+    "reading": {
+      "$type": "dimension",
+      "$value": "672px",
+      "$description": "Widest a paragraph gets"
+    },
+    "sidebar": {
+      "$type": "dimension",
+      "$value": "256px",
+      "$description": "Navigation on wide screens"
+    }
+  }
+}

@@ -5,3 +5,4 @@ process.env.ENCRYPTION_KEY = 'a'.repeat(64);
 process.env.SCHEDULER_ENABLED = 'false';
 process.env.TWILIO_ACCOUNT_SID = '';
 process.env.AUTH_RATE_LIMIT = '10000';
+process.env.SMTP_URL = '';

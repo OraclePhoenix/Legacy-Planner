@@ -6,6 +6,7 @@ const db = require('../db');
 const validate = require('../middleware/validate');
 const audit = require('../services/audit');
 const activations = require('../services/activations');
+const vault = require('../services/vault');
 const { serializeActivation } = require('./serializers');
 const HttpError = require('../utils/httpError');
 
@@ -138,7 +139,9 @@ router.post('/invitations/:id/decline', param('id').isUUID(), validate, answerIn
 router.get('/people', async (req, res, next) => {
   try {
     const { rows } = await db.query(
-      `SELECT t.can_report, t.can_confirm, o.id AS owner_id, o.name, o.email, a.*
+      `SELECT t.can_report, t.can_confirm, o.id AS owner_id, o.name, o.email, a.*,
+              (EXISTS (SELECT 1 FROM activations x WHERE x.user_id = o.id AND x.status IN ('sent', 'failed'))
+                AND EXISTS (SELECT 1 FROM vault_entries v WHERE v.user_id = o.id)) AS vault_available
          FROM trustees t
          JOIN users o ON o.id = t.owner_id
          LEFT JOIN activations a ON a.user_id = o.id AND a.status = ANY($2)
@@ -153,6 +156,7 @@ router.get('/people', async (req, res, next) => {
         email: r.email,
         canReport: r.can_report,
         canConfirm: r.can_confirm,
+        vaultAvailable: r.vault_available,
         currentRun: r.id ? {
           id: r.id,
           source: r.source,
@@ -179,6 +183,21 @@ async function loadLink(req, permission) {
   if (permission && !link[permission]) throw new HttpError(403, 'You do not have permission to do that for this person');
   return link;
 }
+
+// What the owner left for their emergency contacts. Locked until their
+// messages have gone out; every view is recorded in the owner's activity log.
+router.get('/people/:ownerId/vault', param('ownerId').isUUID(), validate, async (req, res, next) => {
+  try {
+    const link = await loadLink(req);
+    if (!(await vault.isReleased(link.owner_id))) {
+      throw new HttpError(403, `${link.owner.name}'s notes open only after their messages have been sent`);
+    }
+    await audit.record({ userId: link.owner_id, actorId: req.user.id, action: 'vault.viewed', ip: req.ip });
+    res.json({ name: link.owner.name, entries: await vault.entries(link.owner_id) });
+  } catch (err) {
+    next(err);
+  }
+});
 
 router.post('/people/:ownerId/report',
   reportLimiter,

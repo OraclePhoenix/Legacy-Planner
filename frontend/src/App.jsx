@@ -1,63 +1,53 @@
-import { NavLink, Navigate, Route, Routes } from 'react-router-dom';
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useAuth } from './auth.jsx';
-import Login from './pages/Login.jsx';
-import Dashboard from './pages/Dashboard.jsx';
+import Shell from './components/Shell.jsx';
+import { Button } from './components/ui.jsx';
+import { screensFor } from './structure.js';
+import { t } from './words.jsx';
+import Activity from './pages/Activity.jsx';
+import Admin from './pages/Admin.jsx';
+import CheckIn from './pages/CheckIn.jsx';
 import Checklist from './pages/Checklist.jsx';
 import Contacts from './pages/Contacts.jsx';
+import Home from './pages/Home.jsx';
+import Login from './pages/Login.jsx';
 import Messages from './pages/Messages.jsx';
-import SendPage from './pages/Send.jsx';
-import Activity from './pages/Activity.jsx';
-import Trusted from './pages/Trusted.jsx';
+import Security from './pages/Security.jsx';
+import Send from './pages/Send.jsx';
 import Settings from './pages/Settings.jsx';
-import Admin from './pages/Admin.jsx';
+import Trusted from './pages/Trusted.jsx';
+import Vault from './pages/Vault.jsx';
 
-const NAV = [
-  ['/', 'Dashboard'],
-  ['/checklist', 'Checklist'],
-  ['/contacts', 'Contacts'],
-  ['/messages', 'Messages'],
-  ['/send', 'Send'],
-  ['/trusted', 'Emergency contacts'],
-  ['/activity', 'Activity'],
-  ['/settings', 'Settings'],
-];
+// One page per screen in design/structure.json, by id.
+const PAGES = {
+  home: Home, checklist: Checklist, contacts: Contacts, trusted: Trusted, messages: Messages, vault: Vault,
+  send: Send, settings: Settings, security: Security, activity: Activity, admin: Admin,
+};
 
 export default function App() {
-  const { user, loading, logout } = useAuth();
-  if (loading) return <p className="center">Loading…</p>;
-  if (!user) {
+  const { user, status, retry } = useAuth();
+  const { pathname } = useLocation();
+  if (pathname === '/check-in') return <CheckIn />;
+  if (status === 'loading') return <p className="center">{t('common.loading')}</p>;
+  if (status === 'failed' && !user) {
     return (
-      <Routes>
-        <Route path="*" element={<Login />} />
-      </Routes>
+      <main className="center">
+        <p>{t('common.noConnection')}</p>
+        <Button onClick={retry}>{t('common.tryAgain')}</Button>
+      </main>
     );
   }
+  if (!user) return <Login />;
 
   return (
-    <div className="layout">
-      <a className="skip" href="#main">Skip to content</a>
-      <header className="topbar">
-        <span className="brand">Legacy Planner</span>
-        <nav aria-label="Main">
-          {NAV.map(([to, label]) => <NavLink key={to} to={to} end={to === '/'}>{label}</NavLink>)}
-          {user.role === 'admin' && <NavLink to="/admin">Admin</NavLink>}
-        </nav>
-        <button className="btn-link" onClick={logout}>Sign out</button>
-      </header>
-      <main id="main" className="content">
-        <Routes>
-          <Route path="/" element={<Dashboard />} />
-          <Route path="/checklist" element={<Checklist />} />
-          <Route path="/contacts" element={<Contacts />} />
-          <Route path="/messages" element={<Messages />} />
-          <Route path="/send" element={<SendPage />} />
-          <Route path="/activity" element={<Activity />} />
-          <Route path="/trusted" element={<Trusted />} />
-          <Route path="/settings" element={<Settings />} />
-          {user.role === 'admin' && <Route path="/admin" element={<Admin />} />}
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
-      </main>
-    </div>
+    <Shell>
+      <Routes>
+        {screensFor(user).map(({ id, path }) => {
+          const Page = PAGES[id];
+          return <Route key={id} path={path} element={<Page />} />;
+        })}
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </Shell>
   );
 }

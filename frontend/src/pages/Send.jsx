@@ -1,159 +1,155 @@
 import { useState } from 'react';
 import { api } from '../api/client.js';
 import { useAuth } from '../auth.jsx';
-import { useApi, formatDateTime } from '../hooks.js';
-import { Alert, Field, Modal, StatusBadge } from '../components/ui.jsx';
+import { useAction, useFeedback } from '../components/feedback.jsx';
+import { Alert, Button, Card, FormSheet, Loaded, Modal, PageHead, PasswordField, Row, Rows, Status, TextField } from '../components/ui.jsx';
+import { fillName, formatDateTime, useApi } from '../hooks.js';
+import { T, t, tOr } from '../words.jsx';
 
-const STATUS_TEXT = {
-  checkin_pending: 'This started because you were inactive or an emergency contact reported something. Checking in cancels it.',
-  awaiting_admin: 'Waiting for an administrator to confirm. Nothing has been sent.',
-  awaiting_trustee: 'Waiting for one of your emergency contacts to confirm. Nothing has been sent.',
-  scheduled: 'Messages are scheduled. You can still cancel.',
-  dispatching: 'Messages are being sent now.',
-};
+const FINISHED = ['dispatching', 'sent', 'failed'];
 
-export default function SendPage() {
+function SendNow({ plan, required, onSent }) {
   const { user } = useAuth();
-  const runs = useApi('/activations');
-  const templates = useApi('/templates');
-  const contacts = useApi('/contacts');
+  const { notify } = useFeedback();
   const [step, setStep] = useState(0);
   const [phrase, setPhrase] = useState('');
   const [password, setPassword] = useState('');
-  const [error, setError] = useState('');
-  const [cancelOpen, setCancelOpen] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const close = () => { setStep(0); setPhrase(''); setPassword(''); };
+  const people = new Set(plan.map((p) => p.contact.id)).size;
 
-  const byId = Object.fromEntries((contacts.data?.contacts || []).map((c) => [c.id, c]));
-  const plan = (templates.data?.templates || []).flatMap((t) => t.contactIds.map((id) => ({ t, c: byId[id] }))).filter((p) => p.c);
-  const current = runs.data?.current;
-  const required = runs.data?.confirmationPhrase || 'SEND MY MESSAGES';
-
-  const close = () => { setStep(0); setPhrase(''); setPassword(''); setError(''); setCancelOpen(false); };
-
-  const trigger = async (e) => {
-    e.preventDefault();
-    setBusy(true);
-    try {
-      await api('/activations', { method: 'POST', body: { password, confirmationPhrase: phrase } });
-      close();
-      runs.reload();
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const cancelRun = async (e) => {
-    e.preventDefault();
-    setBusy(true);
-    try {
-      await api(`/activations/${current.id}/cancel`, { method: 'POST', body: { password } });
-      close();
-      runs.reload();
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const checkIn = async () => {
-    await api('/me/check-in', { method: 'POST' });
-    runs.reload();
+  const submit = async () => {
+    await api('/activations', { method: 'POST', body: { password, confirmationPhrase: phrase } });
+    close();
+    onSent();
+    notify(t('send.scheduled'));
   };
 
   return (
-    <>
-      <h1>Send messages</h1>
-      {runs.data && runs.data.smsMode === 'mock' && (
-        <Alert kind="info">SMS is in test mode: messages are logged by the server, not delivered.</Alert>
-      )}
-      {runs.data && !runs.data.notificationsEnabled && (
-        <Alert kind="warning">Sending is switched off on the server. Scheduled runs will wait until it is switched back on.</Alert>
-      )}
+    <Card title={t('send.now')}>
+      <p><T k="send.explain" hours={user.dispatchDelayHours} /></p>
+      <p className="muted">{plan.length ? t('send.ready', { messages: t('send.messages', { count: plan.length }), people: t('send.people', { count: people }) }) : t('send.notReady')}</p>
+      <div className="actions"><Button look="danger" disabled={plan.length === 0} onClick={() => setStep(1)}>{t('send.start')}</Button></div>
 
-      {current ? (
-        <section className="card card-warning">
-          <h2>Current run <StatusBadge status={current.status} /></h2>
-          <p>{STATUS_TEXT[current.status]}</p>
-          {current.checkInDeadline && current.status === 'checkin_pending' && <p>Check-in deadline: <strong>{formatDateTime(current.checkInDeadline)}</strong></p>}
-          {current.dispatchAt && <p>Sends at: <strong>{formatDateTime(current.dispatchAt)}</strong></p>}
-          <div className="actions">
-            {current.source !== 'manual' && <button className="btn btn-primary" onClick={checkIn}>I'm here, cancel it</button>}
-            {current.status !== 'dispatching' && <button className="btn btn-danger" onClick={() => setCancelOpen(true)}>Cancel this run</button>}
-          </div>
-        </section>
-      ) : (
-        <section className="card">
-          <h2>Send now</h2>
-          <p>
-            This sends each prepared message to its recipients. After you confirm, there is a{' '}
-            <strong>{user.dispatchDelayHours}-hour</strong> waiting period before anything goes out, and you can cancel during it.
-          </p>
-          <p className="muted">{plan.length} message(s) to {new Set(plan.map((p) => p.c.id)).size} contact(s) are ready.</p>
-          <button className="btn btn-danger" disabled={plan.length === 0} onClick={() => setStep(1)}>Start sending…</button>
-        </section>
-      )}
-
-      <section className="card">
-        <h2>Past runs</h2>
-        <table>
-          <thead><tr><th>Started</th><th>How</th><th>Status</th><th>Finished</th></tr></thead>
-          <tbody>
-            {runs.data?.activations.map((a) => (
-              <tr key={a.id}>
-                <td>{formatDateTime(a.createdAt)}</td>
-                <td>{{ manual: 'Sent by you', inactivity: 'Inactivity', trustee: 'Emergency contact report' }[a.source]}</td>
-                <td><StatusBadge status={a.status} />{a.cancelReason && <span className="muted"> ({a.cancelReason.replace(/_/g, ' ')})</span>}</td>
-                <td>{formatDateTime(a.completedAt)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </section>
-
-      <Modal open={step === 1} title="Step 1 of 2: check who gets what" onClose={close}>
-        <ul className="plain review">
-          {plan.map(({ t, c }) => (
-            <li key={`${t.id}-${c.id}`}><strong>{c.name}</strong> <span className="muted">{c.phone}</span><br />“{t.body.replace(/\{\{\s*name\s*\}\}/gi, c.name)}”</li>
+      <Modal open={step === 1} title={t('send.reviewTitle')} onClose={close}>
+        <Rows>
+          {plan.map(({ message, contact }) => (
+            <Row key={`${message.id}-${contact.id}`} title={contact.name} detail={[contact.phone, contact.email].filter(Boolean).join(' · ')} note={fillName(message.body, contact.name)} />
           ))}
-        </ul>
+        </Rows>
         <div className="actions">
-          <button className="btn" onClick={close}>Cancel</button>
-          <button className="btn btn-danger" onClick={() => setStep(2)}>This is correct</button>
+          <Button onClick={close}>{t('common.cancel')}</Button>
+          <Button look="danger" onClick={() => setStep(2)}>{t('send.reviewOk')}</Button>
         </div>
       </Modal>
+      <FormSheet open={step === 2} title={t('send.confirmTitle')} onClose={close} submit={submit} submitLabel={t('send.schedule')} look="danger" disabled={phrase !== required || !password}>
+        <TextField label={t('send.phrase', { phrase: required })} autoComplete="off" autoCapitalize="characters" autoCorrect="off" spellCheck={false} required value={phrase} onChange={setPhrase} />
+        <PasswordField value={password} onChange={setPassword} />
+      </FormSheet>
+    </Card>
+  );
+}
 
-      <Modal open={step === 2} title="Step 2 of 2: confirm" onClose={close}>
-        <form onSubmit={trigger}>
-          <Alert>{error}</Alert>
-          <Field label={`Type ${required} to confirm`} id="phrase">
-            <input id="phrase" value={phrase} onChange={(e) => setPhrase(e.target.value)} autoComplete="off" required />
-          </Field>
-          <Field label="Your password" id="tpw">
-            <input id="tpw" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required />
-          </Field>
-          <div className="actions">
-            <button type="button" className="btn" onClick={close}>Cancel</button>
-            <button className="btn btn-danger" disabled={busy || phrase !== required || !password}>Schedule messages</button>
-          </div>
-        </form>
-      </Modal>
+function InProgress({ current, onChanged }) {
+  const { notify } = useFeedback();
+  const [cancelling, setCancelling] = useState(false);
+  const [password, setPassword] = useState('');
+  const [run, busy] = useAction();
+  const close = () => { setCancelling(false); setPassword(''); };
 
-      <Modal open={cancelOpen} title="Cancel this run" onClose={close}>
-        <form onSubmit={cancelRun}>
-          <Alert>{error}</Alert>
-          <Field label="Your password" id="cpw">
-            <input id="cpw" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required />
-          </Field>
-          <div className="actions">
-            <button type="button" className="btn" onClick={close}>Keep it</button>
-            <button className="btn btn-primary" disabled={busy}>Cancel run</button>
-          </div>
-        </form>
-      </Modal>
+  const checkIn = async () => {
+    await run(() => api('/me/check-in', { method: 'POST' }), t('send.checkedIn'));
+    onChanged();
+  };
+  const submit = async () => {
+    await api(`/activations/${current.id}/cancel`, { method: 'POST', body: { password } });
+    close();
+    onChanged();
+    notify(t('send.cancelled'));
+  };
+
+  return (
+    <Card title={t('send.current')} tone="urgent" aside={<Status value={current.status} words="send.status" />}>
+      <p>{t(`send.statusExplain.${current.status}`)}</p>
+      {current.checkInDeadline && current.status === 'checkin_pending' && <p><T k="send.deadline" date={formatDateTime(current.checkInDeadline)} /></p>}
+      {current.dispatchAt && <p><T k="send.sendsAt" date={formatDateTime(current.dispatchAt)} /></p>}
+      <div className="actions">
+        {current.status !== 'dispatching' && <Button look={current.source === 'manual' ? 'primary' : 'quiet'} onClick={() => setCancelling(true)}>{t('send.cancelRun')}</Button>}
+        {current.source !== 'manual' && current.status !== 'dispatching' && <Button look="primary" disabled={busy} onClick={checkIn}>{t('send.checkIn')}</Button>}
+      </div>
+      <FormSheet open={cancelling} title={t('send.cancelTitle')} onClose={close} cancelLabel={t('send.keep')} submit={submit} submitLabel={t('send.cancelRun')}>
+        <p>{t('send.cancelExplain')}</p>
+        <PasswordField value={password} onChange={setPassword} />
+      </FormSheet>
+    </Card>
+  );
+}
+
+function deliveryNote(d) {
+  return [
+    t(`send.deliveryExplain.${d.status}`),
+    d.attempts > 1 && t('send.attempts', { count: d.attempts }),
+    d.status === 'retrying' && d.nextAttemptAt && t('send.nextTry', { date: formatDateTime(d.nextAttemptAt) }),
+    d.error,
+  ].filter(Boolean).join(' ');
+}
+
+function Deliveries({ run, receiptsOff, onClose }) {
+  const deliveries = useApi(`/activations/${run.id}/deliveries`);
+  return (
+    <Modal open title={t('send.details')} onClose={onClose}>
+      <Loaded query={deliveries} isEmpty={(d) => d.deliveries.length === 0} empty={t('send.detailsEmpty')}>
+        {(d) => (
+          <Rows>
+            {d.deliveries.map((x) => (
+              <Row key={x.id} title={x.contactName || t('send.deletedContact')} after={<Status value={x.status} words="send.delivery" />} note={deliveryNote(x)}
+                detail={[x.templateName, t(`messages.channels.${x.channel}`)].filter(Boolean).join(' · ')} />
+            ))}
+          </Rows>
+        )}
+      </Loaded>
+      {receiptsOff && <p className="hint">{t('send.receiptHint')}</p>}
+      <div className="actions"><Button onClick={onClose}>{t('common.close')}</Button></div>
+    </Modal>
+  );
+}
+
+export default function Send() {
+  const runs = useApi('/activations');
+  const messages = useApi('/templates');
+  const contacts = useApi('/contacts');
+  const [details, setDetails] = useState(null);
+
+  const byId = Object.fromEntries((contacts.data?.contacts || []).map((c) => [c.id, c]));
+  const plan = (messages.data?.templates || []).flatMap((m) => m.contactIds.map((id) => ({ message: m, contact: byId[id] }))).filter((p) => p.contact);
+
+  return (
+    <>
+      <PageHead title={t('screens.send')} />
+      <Loaded query={runs}>
+        {(d) => {
+          const past = d.activations.filter((a) => a.id !== d.current?.id);
+          return (
+            <>
+              {d.smsMode === 'mock' && <Alert kind="info">{t('send.mock')}</Alert>}
+              {!d.notificationsEnabled && <Alert kind="warning">{t('send.off')}</Alert>}
+              {d.current
+                ? <InProgress current={d.current} onChanged={runs.reload} />
+                : <SendNow plan={plan} required={d.confirmationPhrase} onSent={runs.reload} />}
+              <Card title={t('send.past')}>
+                {past.length === 0 && <p className="state">{t('send.pastEmpty')}</p>}
+                <Rows>
+                  {past.map((a) => (
+                    <Row key={a.id} title={formatDateTime(a.createdAt)} after={<Status value={a.status} words="send.status" />}
+                      detail={[t(`send.source.${a.source}`), a.cancelReason && tOr('send.reason', a.cancelReason, a.cancelReason)].filter(Boolean).join(' · ')}
+                      note={FINISHED.includes(a.status) && <Button look="plain" onClick={() => setDetails(a)}>{t('send.details')}</Button>} />
+                  ))}
+                </Rows>
+              </Card>
+              {details && <Deliveries run={details} receiptsOff={!d.deliveryReceipts && d.smsMode === 'live'} onClose={() => setDetails(null)} />}
+            </>
+          );
+        }}
+      </Loaded>
     </>
   );
 }
