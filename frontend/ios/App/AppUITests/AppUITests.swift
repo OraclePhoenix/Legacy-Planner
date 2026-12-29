@@ -41,6 +41,7 @@ final class AppUITests: XCTestCase {
         page.buttons["Add task"].tap()
         expect(page.buttons["Save"], within: 45, "The task sheet didn't open")
         // Everything in the sheet can be reached while typing.
+        page.textFields["Task"].tap()
         expect(app.keyboards.firstMatch, within: 45, "The keyboard didn't open")
         // iOS sometimes shows a typing tip in place of the keys.
         let tip = app.buttons["Continue"].firstMatch

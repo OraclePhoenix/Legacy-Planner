@@ -28,6 +28,8 @@ main:focus { outline: none; }
 .skip:focus { transform: none; }
 
 /* ---- Frame: tab bar below, sidebar on wide screens ------------------------ */
+/* In the iOS app the page runs behind the clock. Keep text from showing through it. */
+.ios-app body::before { content: ""; position: fixed; inset: 0 0 auto; z-index: 2; height: env(safe-area-inset-top); background: var(--bg); }
 .shell { min-height: 100dvh; }
 .stage { padding: env(safe-area-inset-top) max(var(--space-4), env(safe-area-inset-right)) calc(5.5rem + env(safe-area-inset-bottom)) max(var(--space-4), env(safe-area-inset-left)); }
 main { display: grid; gap: var(--space-4); max-width: var(--size-content); margin-inline: auto; padding-top: var(--space-5); }
