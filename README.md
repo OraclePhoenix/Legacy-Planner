@@ -11,6 +11,7 @@ Legacy Planner helps you organize end-of-life tasks, keep the people who matter 
 - **Activity log**: every sign-in, setting change and notification step, with who did it.
 - **For my people**: encrypted notes for your emergency contacts (where documents are, accounts, final wishes, instructions). They open only after your messages have actually gone out, and every read shows up in your activity log.
 - **Emergency contacts**: people you trust, with their own accounts, who can report that something has happened or confirm a send. They see only your name, whether a run is in progress, and (after your messages have gone out) the notes you left for them.
+- **Task reminders**: optional texts to your own phone listing overdue tasks and tasks due soon, at most once per chosen interval.
 - **Admin**: review and confirm or reject inactivity runs for users who require it.
 - **Installable**: add it to your phone's home screen from the browser's share or menu button. Only the app's own files are kept on the device, never your data.
 

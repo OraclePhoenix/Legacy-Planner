@@ -14,6 +14,9 @@ const serializeUser = (u) => ({
   requireAdminConfirmation: u.require_admin_confirmation,
   requireTrusteeConfirmation: u.require_trustee_confirmation,
   twoFactorEnabled: Boolean(u.totp_enabled),
+  remindersEnabled: u.reminders_enabled,
+  reminderIntervalDays: u.reminder_interval_days,
+  reminderLookaheadDays: u.reminder_lookahead_days,
   createdAt: u.created_at,
 });
 
