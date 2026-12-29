@@ -39,7 +39,15 @@ final class AppUITests: XCTestCase {
         page.links["Checklist"].firstMatch.tap()
         page.buttons["Add task"].tap()
         expect(page.buttons["Save"], within: 20, "The task sheet didn't open")
+        // Everything in the sheet can be reached while typing.
+        expect(app.keyboards.firstMatch, within: 20, "The keyboard didn't open")
+        let aboveKeyboard = NSPredicate { [app] _, _ in
+            app.webViews.firstMatch.frame.maxY <= app.keyboards.firstMatch.frame.minY + 1
+        }
+        wait(for: [expectation(for: aboveKeyboard, evaluatedWith: nil)], timeout: 10)
         shoot("add-task")
+        page.textFields["Task"].typeText("Call the notary\n")
+        expect(anything(showing: "Call the notary"), within: 20, "The new task wasn't saved")
 
         // The token is in the Keychain, so closing the app doesn't sign anyone out.
         app.terminate()

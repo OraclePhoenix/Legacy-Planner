@@ -78,7 +78,6 @@ const capacitor = () => json({
   appName: structure.app.name,
   webDir: 'dist',
   ios: { contentInset: 'never' },
-  plugins: { Keyboard: { resize: 'native' } },
 });
 
 function colorset(name) {
