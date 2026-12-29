@@ -81,7 +81,7 @@ There is one layout with one switch, `breakpoint.wide` in `theme.json`.
 
 ## Build the iOS app
 
-You need a Mac with Xcode 26 or later, and your server reachable over https.
+You need a Mac with a current Xcode (see [Capacitor's requirements](https://capacitorjs.com/docs/getting-started/environment-setup)), and your server reachable over https.
 
 ```bash
 cd frontend
