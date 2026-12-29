@@ -198,3 +198,12 @@ test('losing the connection explains itself and does not sign you out', async ({
   await page.getByRole('button', { name: 'Try again' }).click();
   await expect(page.getByText('Ruth Okafor')).toBeVisible();
 });
+
+test('a reply cut off by a weak signal offers to try again', async ({ page, signedIn }) => {
+  await page.route('**/api/contacts', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '{"items":[{"na' }));
+  await page.goto('/contacts');
+  await expect(page.getByText("Couldn't reach the server.")).toBeVisible();
+  await page.unroute('**/api/contacts');
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByText('Ruth Okafor')).toBeVisible();
+});

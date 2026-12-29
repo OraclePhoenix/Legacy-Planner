@@ -26,20 +26,19 @@ export async function api(path, { method = 'GET', body, as = 'json' } = {}) {
   const isForm = body instanceof FormData;
   if (body && !isForm) headers['Content-Type'] = 'application/json';
 
+  const lost = () => { throw new ApiError(0, t('common.noConnection')); };
   let res;
   try {
     res = await fetch(`${API_ORIGIN}/api${path}`, { method, headers, body: isForm ? body : body && JSON.stringify(body) });
   } catch {
-    throw new ApiError(0, t('common.noConnection'));
+    return lost();
   }
   // A late reply to an old token must not sign out someone who has just signed in.
   if (res.status === 401 && sent && sent === token && !path.startsWith('/auth')) onUnauthorized();
-  if (res.ok && as === 'text') return res.text();
   if (res.status === 204) return null;
+  // A weak signal can cut a good reply short. That is no answer, not an empty one.
+  if (res.ok) return res[as]().catch(lost);
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    const detail = data.details?.map((d) => d.message || `${d.field}: invalid`).join(', ');
-    throw new ApiError(res.status, detail ? `${data.error}: ${detail}` : data.error || t('common.requestFailed'), data.details);
-  }
-  return data;
+  const detail = data.details?.map((d) => d.message || `${d.field}: invalid`).join(', ');
+  throw new ApiError(res.status, detail ? `${data.error}: ${detail}` : data.error || t('common.requestFailed'), data.details);
 }
