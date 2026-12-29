@@ -66,8 +66,9 @@ jobs:
         run: npm run e2e -- --trace off
 
   ios:
-    # Intel, because GitHub often has no Apple-silicon Mac free and then cancels the job.
-    runs-on: macos-26-intel
+    # Apple silicon. If GitHub has none free it cancels this job after 15 minutes: re-run it later.
+    # Its Intel Macs are easier to get but too slow for a simulator, and fail at random.
+    runs-on: macos-26
     timeout-minutes: 45
     env:
       DATABASE_URL: postgres://postgres@localhost:5432/postgres
@@ -90,7 +91,7 @@ jobs:
         working-directory: backend
       - name: Start PostgreSQL
         timeout-minutes: 3
-        # Ready-made binaries: Homebrew compiles PostgreSQL from source on these Macs.
+        # Ready-made binaries: no Homebrew download or compiling.
         run: |
           npm install --prefix "$RUNNER_TEMP/pg" --no-save "@embedded-postgres/darwin-$(node -p process.arch)@16.16.0-beta.19"
           bin="$(echo "$RUNNER_TEMP"/pg/node_modules/@embedded-postgres/*/native/bin)"
@@ -128,7 +129,7 @@ jobs:
       - name: Server log
         if: failure()
         working-directory: .
-        run: tail -50 "$RUNNER_TEMP/api.log"; grep -vE "Checking|Capturing|Find |Waiting|Get number" "$RUNNER_TEMP/xcodebuild.log" | tail -150
+        run: tail -50 "$RUNNER_TEMP/api.log"; grep " t = " "$RUNNER_TEMP/xcodebuild.log" | grep -vE "Checking|Capturing|Find " | tail -100
       - uses: actions/upload-artifact@v4
         if: always()
         with:
