@@ -32,7 +32,7 @@ final class AppUITests: XCTestCase {
 
         for (tab, title) in [("Checklist", "Legal"), ("People", "Nadia Brandt"), ("Messages", "For the children"), ("Account", "Automatic sending")] {
             page.links[tab].firstMatch.tap()
-            expect(page.staticTexts[title].firstMatch, within: 20, "\(tab) didn't show \(title)")
+            expect(anything(showing: title), within: 20, "\(tab) didn't show \(title)")
             shoot(tab.lowercased())
         }
 
@@ -47,11 +47,17 @@ final class AppUITests: XCTestCase {
         expect(page.staticTexts["Hello, Margaret"], within: 60, "Reopening the app signed the person out")
     }
 
+    /// Rows that open something are buttons, so their text is part of the button's label.
+    private func anything(showing text: String) -> XCUIElement {
+        app.webViews.firstMatch.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+    }
+
     /// Waits for something to appear. If it doesn't, says what was on screen instead.
     private func expect(_ element: XCUIElement, within timeout: TimeInterval, _ message: String) {
         guard !element.waitForExistence(timeout: timeout) else { return }
         shoot("failure")
-        let seen = app.webViews.firstMatch.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: " | ")
+        let page = app.webViews.firstMatch
+        let seen = [page.staticTexts, page.buttons].flatMap { $0.allElementsBoundByIndex.map(\.label) }.joined(separator: " | ")
         XCTFail("\(message). On screen: \(seen)")
     }
 
