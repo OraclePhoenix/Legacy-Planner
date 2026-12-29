@@ -21,35 +21,43 @@ final class AppUITests: XCTestCase {
 
         let page = app.webViews.firstMatch
         let emailField = page.textFields["Email"]
-        XCTAssertTrue(emailField.waitForExistence(timeout: 60), "The sign-in screen didn't load")
+        expect(emailField, within: 60, "The sign-in screen didn't load")
         shoot("sign-in")
         type(email, into: emailField)
         type(password + "\n", into: page.secureTextFields["Password"])
 
-        XCTAssertTrue(page.staticTexts["Hello, Margaret"].waitForExistence(timeout: 60), "Signing in didn't reach Home")
+        expect(page.staticTexts["Hello, Margaret"], within: 60, "Signing in didn't reach Home")
         dismissPasswordPrompt()
         shoot("home")
 
         for (tab, title) in [("Checklist", "Legal"), ("People", "Nadia Brandt"), ("Messages", "For the children"), ("Account", "Automatic sending")] {
             page.links[tab].firstMatch.tap()
-            XCTAssertTrue(page.staticTexts[title].firstMatch.waitForExistence(timeout: 20), "\(tab) didn't show \(title)")
+            expect(page.staticTexts[title].firstMatch, within: 20, "\(tab) didn't show \(title)")
             shoot(tab.lowercased())
         }
 
         page.links["Checklist"].firstMatch.tap()
         page.buttons["Add task"].tap()
-        XCTAssertTrue(page.buttons["Save"].waitForExistence(timeout: 20), "The task sheet didn't open")
+        expect(page.buttons["Save"], within: 20, "The task sheet didn't open")
         shoot("add-task")
 
         // The token is in the Keychain, so closing the app doesn't sign anyone out.
         app.terminate()
         app.launch()
-        XCTAssertTrue(page.staticTexts["Hello, Margaret"].waitForExistence(timeout: 60), "Reopening the app signed the person out")
+        expect(page.staticTexts["Hello, Margaret"], within: 60, "Reopening the app signed the person out")
+    }
+
+    /// Waits for something to appear. If it doesn't, says what was on screen instead.
+    private func expect(_ element: XCUIElement, within timeout: TimeInterval, _ message: String) {
+        guard !element.waitForExistence(timeout: timeout) else { return }
+        shoot("failure")
+        let seen = app.webViews.firstMatch.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: " | ")
+        XCTFail("\(message). On screen: \(seen)")
     }
 
     private func type(_ text: String, into field: XCUIElement) {
         field.tap()
-        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 20), "The keyboard didn't open")
+        expect(app.keyboards.firstMatch, within: 20, "The keyboard didn't open")
         field.typeText(text)
     }
 

@@ -106,6 +106,7 @@ jobs:
       - name: The iOS project is committed as built
         run: git diff --exit-code -- ios
       - name: Run it in an iPhone simulator
+        shell: bash # with pipefail, so a failed test fails this step
         env:
           TEST_RUNNER_EMAIL: margaret.ios@example.com
           TEST_RUNNER_PASSWORD: demo-password-1
@@ -117,8 +118,9 @@ jobs:
             const phones = Object.values(devices).flat().filter((d) => /^iPhone \d+( Pro)?$/.test(d.name));
             console.log(phones.at(-1).udid);')
           xcrun simctl bootstatus "$phone" -b
+          # Signed for this Mac only: iOS keeps unsigned apps out of the Keychain.
           xcodebuild test -project ios/App/App.xcodeproj -scheme App -destination "id=$phone" \
-            -resultBundlePath "$RUNNER_TEMP/ios.xcresult" CODE_SIGNING_ALLOWED=NO | tee "$RUNNER_TEMP/xcodebuild.log" | grep -E "error:|warning: .*App/App|Test Case|Test Suite|\*\*" 
+            -resultBundlePath "$RUNNER_TEMP/ios.xcresult" CODE_SIGN_IDENTITY=- | tee "$RUNNER_TEMP/xcodebuild.log" | grep -E "error:|warning: .*App/App|Test Case|Test Suite|\*\*"
       - name: Server log
         if: failure()
         working-directory: .
